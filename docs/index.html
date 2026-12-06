@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Threadkeep｜自動收藏 Threads 貼文的瀏覽器擴充功能</title>
   <meta name="description"
-    content="免費開源的 Chromium 擴充功能。在 Threads 點「取得內嵌程式碼」時，自動存下官方內嵌碼、內文、作者、發文時間與標籤；資料只存在你的瀏覽器，可即時預覽、背景更新，並匯出成三種格式。">
+    content="免費開源的 Chromium 擴充功能。在 Threads 點「分享」→「內嵌程式碼」時，自動存下官方內嵌碼、內文、作者、發文時間與標籤；資料只存在你的瀏覽器，可即時預覽、背景更新，並匯出成三種格式。">
   <meta name="theme-color" content="#f5f5f3" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0b0b0a" media="(prefers-color-scheme: dark)">
   <link rel="canonical" href="https://scorpio-meow.github.io/Threadkeep/">
@@ -52,7 +52,7 @@
     "alternateName": ["Threads 程式碼儲存器", "Threads Code Saver"],
     "applicationCategory": "BrowserApplication",
     "operatingSystem": "Google Chrome, Microsoft Edge, Brave, Opera, Arc",
-    "description": "在 Threads 點「取得內嵌程式碼」時，自動存下官方內嵌碼、內文、作者、發文時間與標籤的開源瀏覽器擴充功能。",
+    "description": "在 Threads 點「分享」→「內嵌程式碼」時，自動存下官方內嵌碼、內文、作者、發文時間與標籤的開源瀏覽器擴充功能。",
     "url": "https://scorpio-meow.github.io/Threadkeep/",
     "sameAs": "https://github.com/Scorpio-meow/Threadkeep",
     "license": "https://opensource.org/licenses/MIT",
@@ -115,7 +115,7 @@
         </h1>
         <div class="hero__row">
           <p class="hero__lead hero__in" style="--i: 1">
-            Threadkeep 是免費開源的 Chromium 擴充功能：在貼文選單點「取得內嵌程式碼」，內嵌碼、內文、作者與發文時間就自動存進你的瀏覽器。
+            Threadkeep 是免費開源的 Chromium 擴充功能：在貼文下方點「分享」→「內嵌程式碼」，內嵌碼、內文、作者與發文時間就自動存進你的瀏覽器。
           </p>
           <div class="hero__actions hero__in" style="--i: 2">
             <a class="btn btn--primary btn--lg" href="#install">
@@ -195,7 +195,7 @@
       <div class="container">
         <header class="section-head">
           <h2 class="section-title" id="how-title" data-reveal>不用改變習慣，也不用多按按鈕</h2>
-          <p class="section-lead" data-reveal style="--i: 1">Threads 本來就有「取得內嵌程式碼」。擴充功能只在旁邊等著，對話框一出現，就把整篇貼文記下來。</p>
+          <p class="section-lead" data-reveal style="--i: 1">Threads 的「分享」本來就有「內嵌程式碼」。擴充功能只在旁邊等著，對話框一出現，就把整篇貼文記下來。</p>
         </header>
         <ol class="stages">
           <li class="stage stage--you" data-reveal style="--i: 0">
@@ -204,16 +204,14 @@
               <div class="stage__ui" data-ui aria-hidden="true">
                 <div class="ui-post">
                   <span class="ui-post__author">pinyu.daily</span>
-                  <span class="ui-post__more">⋯</span>
+                  <span class="ui-post__more">分享</span>
                 </div>
                 <ul class="ui-menu">
-                  <li>儲存</li>
-                  <li>複製連結</li>
-                  <li class="is-picked">取得內嵌程式碼</li>
+                  <li class="is-picked">內嵌程式碼</li>
                 </ul>
               </div>
             </div>
-            <p class="stage__text">在貼文右上角的「⋯」選單點「取得內嵌程式碼」，就是平常嵌入貼文的步驟。這是你唯一要做的事。</p>
+            <p class="stage__text">在貼文下方點「分享」，再點對話框底部的「內嵌程式碼」，就是平常嵌入貼文的步驟。這是你唯一要做的事。</p>
           </li>
           <li class="stage stage--auto" data-reveal style="--i: 1">
             <div class="stage__bar">
@@ -669,7 +667,7 @@ just now</script>
           </thead>
           <tbody>
             <tr>
-              <th scope="rowgroup" rowspan="4">API 權限</th>
+              <th scope="rowgroup" rowspan="3">API 權限</th>
               <td><code>storage</code></td>
               <td>讀寫本機的 <code>chrome.storage.local</code>，所有貼文都存在這裡。</td>
             </tr>
@@ -678,12 +676,8 @@ just now</script>
               <td>解除 <code>chrome.storage.local</code> 的 10MB 配額，收藏數千篇也不會寫入失敗。</td>
             </tr>
             <tr>
-              <td><code>tabs</code></td>
-              <td>更新貼文資料時，在背景開一個工作分頁逐篇載入，結束後關閉。</td>
-            </tr>
-            <tr>
               <td><code>scripting</code></td>
-              <td>在那個工作分頁注入擷取腳本，讀回發文時間、內文與標籤。</td>
+              <td>更新貼文資料時，在背景開一個工作分頁逐篇載入，再注入擷取腳本讀回發文時間、內文與標籤；結束或關閉控制面板時關閉分頁。</td>
             </tr>
           </tbody>
           <tbody>
@@ -785,7 +779,7 @@ if (/threads\.com/i.test(value)) score += 100;</code></pre>
               <h3 class="note__title" data-reveal>預覽高度回報與來源驗證</h3>
               <p class="note__text" data-reveal style="--i: 1">Threads 的內嵌頁不會回報高度，所以 <code>content.js</code> 也注入預覽框架，用
                 <code>ResizeObserver</code> 量 <code>.Embed</code> 的高度，有變化才用 <code>postMessage</code>
-                回傳。控制面板只接受官方網域的訊息。
+                回傳。控制面板只接受目前預覽框架、而且來自 Threads 網域的訊息。
               </p>
               <p class="note__source" data-reveal style="--i: 2">摘自 <code>dashboard.js</code></p>
             </div>
@@ -794,7 +788,7 @@ if (/threads\.com/i.test(value)) score += 100;</code></pre>
   try {
     const url = new URL(origin);
     const hostname = url.hostname.toLowerCase();
-    const allowedDomains = ['threads.net', 'threads.com', 'instagram.com'];
+    const allowedDomains = ['threads.net', 'threads.com'];
     return allowedDomains.some(
       domain =&gt; hostname === domain || hostname.endsWith('.' + domain)
     );
@@ -820,8 +814,8 @@ if (/threads\.com/i.test(value)) score += 100;</code></pre>
             <div class="aside-block">
               <h3 class="aside-block__title">支援的瀏覽器</h3>
               <ul class="support-list">
-                <li>Google Chrome 88 以上</li>
-                <li>Microsoft Edge 88 以上</li>
+                <li>Google Chrome 123 以上</li>
+                <li>Microsoft Edge 123 以上</li>
                 <li>Brave</li>
                 <li>Opera／Opera GX</li>
                 <li>Arc</li>
@@ -887,11 +881,11 @@ if (/threads\.com/i.test(value)) score += 100;</code></pre>
         <h2 class="section-title" id="faq-title" data-reveal>常見問題</h2>
         <div class="faq__text">
           <div class="faq__item" data-reveal>
-            <h3 class="faq__q">點了「取得內嵌程式碼」，卻沒有出現儲存提示？</h3>
+            <h3 class="faq__q">點了「內嵌程式碼」，卻沒有出現儲存提示？</h3>
             <p class="faq__a">先確認已登入 Threads，未登入時官方對話框可能產生不了內嵌碼；網址也要是 threads.com 或 threads.net。如果開發者工具出現「Extension
               context
               invalidated」，代表擴充功能剛重新載入過，重新整理 Threads 頁面就會恢復。如果 Threads 顯示「發生錯誤。這可能是技術錯誤所導致…」，或擴充功能跳出「Threads
-              回報錯誤」「找不到可儲存的內嵌程式碼」，都是 Threads 這次沒產生內嵌碼，稍等一下再點一次「取得內嵌程式碼」就好。</p>
+              回報錯誤」「找不到可儲存的內嵌程式碼」，都是 Threads 這次沒產生內嵌碼，稍等一下再點一次「內嵌程式碼」就好。</p>
           </div>
           <div class="faq__item" data-reveal>
             <h3 class="faq__q">為什麼有些貼文被標成失效？</h3>

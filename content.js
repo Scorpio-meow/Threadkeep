@@ -276,7 +276,7 @@ function cleanExtractedPostContent(rawText) {
 function isLikelyThreadsFallbackDescription(text) {
   const normalizedText = String(text).replace(/\s+/g, ' ').trim();
   return [
-    /\d[\d,.]*\s*(?:萬|千)?次?瀏覽/i,
+    /^\d[\d,.]*\s*(?:萬|千)?\s*次?瀏覽$/i,
     /^回覆[\s\S]*[…\.]{1,3}$/i,
     /^尚無回覆$/i,
     /^查看動態$/i,
@@ -368,7 +368,6 @@ const EMBED_TRIGGER_SELECTORS = [
   '[role="menuitem"]',
   '[role="menuitemcheckbox"]',
   '[role="option"]',
-  'a',
   '[tabindex]:not([tabindex="-1"])'
 ].join(', ');
 const EMBED_TRIGGER_PATTERNS = [
@@ -378,8 +377,7 @@ const EMBED_TRIGGER_PATTERNS = [
   /嵌入程式碼/i,
   /Get\s+embed\s+code/i,
   /Embed\s+code/i,
-  /^Embed$/i,
-  /\bEmbed\b/i
+  /^Embed$/i
 ];
 function getElementLabelText(element) {
   if (!element) {
@@ -829,6 +827,7 @@ function showNotification(message, options = {}) {
     notification.dataset.theme = themePreference;
   }
   appendStreamedNotificationText(notification, message);
+  document.querySelectorAll('.threads-save-notification').forEach((previous) => previous.remove());
   document.body.appendChild(notification);
   if (isExtensionAlive()) void playSound(isError ? 'error' : 'save');
   const baseDuration = isError ? NOTIFICATION_ERROR_DURATION_MS : NOTIFICATION_DURATION_MS;

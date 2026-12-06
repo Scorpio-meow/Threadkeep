@@ -14,7 +14,8 @@ const MUSIC_FADE_OUT_SECONDS = 0.4;
 const soundAudio = {
   context: null,
   buffers: new Map(),
-  music: null,
+  musicPlayer: null,
+  musicPlaying: false,
   effectsEnabled: false,
   musicEnabled: false,
   preferencesReady: null,
@@ -25,12 +26,14 @@ function applySoundPreferences(stored) {
   if (SOUND_EFFECTS_KEY in stored) soundAudio.effectsEnabled = stored[SOUND_EFFECTS_KEY] !== false;
   if (BACKGROUND_MUSIC_KEY in stored) soundAudio.musicEnabled = stored[BACKGROUND_MUSIC_KEY] === true;
 }
+async function readSoundPreferences() {
+  const stored = await chrome.storage.local.get([SOUND_EFFECTS_KEY, BACKGROUND_MUSIC_KEY]);
+  soundAudio.effectsEnabled = stored[SOUND_EFFECTS_KEY] !== false;
+  soundAudio.musicEnabled = stored[BACKGROUND_MUSIC_KEY] === true;
+}
 function loadSoundPreferences() {
   if (!soundAudio.preferencesReady) {
-    soundAudio.preferencesReady = chrome.storage.local.get([SOUND_EFFECTS_KEY, BACKGROUND_MUSIC_KEY]).then((stored) => {
-      soundAudio.effectsEnabled = stored[SOUND_EFFECTS_KEY] !== false;
-      soundAudio.musicEnabled = stored[BACKGROUND_MUSIC_KEY] === true;
-    });
+    soundAudio.preferencesReady = readSoundPreferences();
     chrome.storage.onChanged.addListener((changes, areaName) => {
       if (areaName !== 'local' || !(SOUND_EFFECTS_KEY in changes || BACKGROUND_MUSIC_KEY in changes)) return;
       const next = {};
@@ -60,19 +63,19 @@ async function resumeSoundContext() {
   }
   return context.state === 'running';
 }
-function loadAudioBuffer(path) {
-  if (!soundAudio.buffers.has(path)) {
-    const context = getSoundContext();
-    const pending = fetch(chrome.runtime.getURL(path))
-      .then((response) => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.arrayBuffer();
-      })
-      .then((data) => context.decodeAudioData(data));
-    pending.catch(() => soundAudio.buffers.delete(path));
-    soundAudio.buffers.set(path, pending);
+async function fetchAudioBuffer(path) {
+  const response = await fetch(chrome.runtime.getURL(path));
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return getSoundContext().decodeAudioData(await response.arrayBuffer());
+}
+async function loadAudioBuffer(path) {
+  if (!soundAudio.buffers.has(path)) soundAudio.buffers.set(path, fetchAudioBuffer(path));
+  try {
+    return await soundAudio.buffers.get(path);
+  } catch (err) {
+    soundAudio.buffers.delete(path);
+    throw err;
   }
-  return soundAudio.buffers.get(path);
 }
 async function playSound(name) {
   try {
@@ -92,32 +95,43 @@ async function playSound(name) {
   }
 }
 function fadeMusicTo(value, seconds) {
-  const { gain } = soundAudio.music;
+  const { gain } = soundAudio.musicPlayer;
   const now = getSoundContext().currentTime;
   gain.gain.cancelScheduledValues(now);
   gain.gain.setValueAtTime(gain.gain.value, now);
   gain.gain.linearRampToValueAtTime(value, now + seconds);
 }
+function getMusicPlayer() {
+  if (!soundAudio.musicPlayer) {
+    const context = getSoundContext();
+    const element = new Audio(chrome.runtime.getURL(BACKGROUND_MUSIC_FILE));
+    element.loop = true;
+    const gain = context.createGain();
+    gain.gain.value = 0;
+    context.createMediaElementSource(element).connect(gain).connect(context.destination);
+    soundAudio.musicPlayer = { element, gain, pauseTimer: 0 };
+  }
+  return soundAudio.musicPlayer;
+}
 async function startBackgroundMusic() {
-  const buffer = await loadAudioBuffer(BACKGROUND_MUSIC_FILE);
-  if (soundAudio.music || !soundAudio.musicEnabled || document.hidden) return;
-  const context = getSoundContext();
-  const source = context.createBufferSource();
-  source.buffer = buffer;
-  source.loop = true;
-  const gain = context.createGain();
-  gain.gain.value = 0;
-  source.connect(gain).connect(context.destination);
-  source.start();
-  soundAudio.music = { source, gain };
-  fadeMusicTo(BACKGROUND_MUSIC_GAIN, MUSIC_FADE_IN_SECONDS);
+  if (soundAudio.musicPlaying || !soundAudio.musicEnabled || document.hidden) return;
+  const player = getMusicPlayer();
+  clearTimeout(player.pauseTimer);
+  soundAudio.musicPlaying = true;
+  try {
+    await player.element.play();
+  } catch (err) {
+    soundAudio.musicPlaying = false;
+    throw err;
+  }
+  if (soundAudio.musicPlaying) fadeMusicTo(BACKGROUND_MUSIC_GAIN, MUSIC_FADE_IN_SECONDS);
 }
 function stopBackgroundMusic() {
-  if (!soundAudio.music) return;
-  const { source } = soundAudio.music;
+  if (!soundAudio.musicPlaying) return;
+  soundAudio.musicPlaying = false;
+  const player = soundAudio.musicPlayer;
   fadeMusicTo(0, MUSIC_FADE_OUT_SECONDS);
-  source.stop(getSoundContext().currentTime + MUSIC_FADE_OUT_SECONDS);
-  soundAudio.music = null;
+  player.pauseTimer = setTimeout(() => player.element.pause(), MUSIC_FADE_OUT_SECONDS * 1000);
 }
 function resumeMusicOnGesture() {
   if (soundAudio.waitingForGesture) return;
@@ -160,15 +174,23 @@ async function setupSoundSwitches({ effectsSwitch, musicSwitch }) {
   };
   sync();
   onSoundPreferencesChange(sync);
+  const saveSwitch = async (key, input) => {
+    try {
+      await chrome.storage.local.set({ [key]: input.checked });
+      return true;
+    } catch (err) {
+      console.error('[Threadkeep] 無法儲存聲音設定:', err);
+      sync();
+      showToast('無法儲存聲音設定：' + err.message, { type: 'error' });
+      return false;
+    }
+  };
   if (effectsSwitch) {
     effectsSwitch.addEventListener('change', async () => {
-      await chrome.storage.local.set({ [SOUND_EFFECTS_KEY]: effectsSwitch.checked });
-      if (effectsSwitch.checked) void playSound('save');
+      if (await saveSwitch(SOUND_EFFECTS_KEY, effectsSwitch) && effectsSwitch.checked) void playSound('save');
     });
   }
   if (musicSwitch) {
-    musicSwitch.addEventListener('change', () => {
-      void chrome.storage.local.set({ [BACKGROUND_MUSIC_KEY]: musicSwitch.checked });
-    });
+    musicSwitch.addEventListener('change', () => void saveSwitch(BACKGROUND_MUSIC_KEY, musicSwitch));
   }
 }

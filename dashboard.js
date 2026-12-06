@@ -10,21 +10,13 @@ let cancelUpdateRequested = false;
 let activeProgressToast = null;
 const CLOUD_VISIBLE_LIMIT = 15;
 const SEARCH_DEBOUNCE_MS = 180;
-const TOAST_DURATION_MS = 4000;
-const TOAST_ERROR_DURATION_MS = 6000;
-const TOAST_MS_PER_CHAR = 120;
-const UNDO_TOAST_DURATION_MS = 8000;
-const COPY_FEEDBACK_MS = 2500;
 const RENDER_BATCH_SIZE = 60;
 const LOAD_MORE_ROOT_MARGIN = '600px';
 const CARD_PREVIEW_LENGTH = 150;
 const UPDATE_PERSIST_BATCH_SIZE = 20;
 const POST_INFO_CHECK_INTERVAL_MS = 80;
 const POST_FETCH_TIMEOUT_MS = 60000;
-const ANNOUNCE_DELAY_MS = 100;
-const RELATIVE_TIME_PATTERN = /前$|^剛剛$/;
 let searchDebounceTimer = null;
-let announceTimer = null;
 let confirmModalResolve = null;
 let importModalResolve = null;
 let currentPreviewIndex = -1;
@@ -32,10 +24,6 @@ let currentPreviewArticle = null;
 let currentPreviewTab = 'embed';
 let renderedCount = 0;
 let loadMoreObserver = null;
-const searchTextCache = new WeakMap();
-const sortCollator = new Intl.Collator('zh-TW');
-const textSegmenter = new Intl.Segmenter('zh-TW', { granularity: 'grapheme' });
-const copyFeedbackTimers = new WeakMap();
 const expandedNavGroups = new Set();
 const WEEK_MS = 7 * 86400000;
 const ENTER_STAGGER_LIMIT = 12;
@@ -248,9 +236,15 @@ function setupEventListeners() {
   articlesContainer.addEventListener('click', handleArticleListClick);
   articlesContainer.addEventListener('change', handleArticleListChange);
   document.getElementById('loadMoreContainer').addEventListener('click', handleLoadMoreClick);
-  document.getElementById('exportBtn').addEventListener('click', exportAllEmbedCodes);
-  document.getElementById('exportFeaturedBtn').addEventListener('click', exportFeaturedData);
-  document.getElementById('exportFullBtn').addEventListener('click', exportFullData);
+  document.getElementById('exportBtn').addEventListener('click', () => {
+    exportEmbedCodes(getExportTargetArticles(), selectedArticleIds.size > 0);
+  });
+  document.getElementById('exportFeaturedBtn').addEventListener('click', () => {
+    exportFeaturedData(getExportTargetArticles(), selectedArticleIds.size > 0);
+  });
+  document.getElementById('exportFullBtn').addEventListener('click', () => {
+    exportFullData(getExportTargetArticles(), selectedArticleIds.size > 0);
+  });
   document.getElementById('importBtn').addEventListener('click', () => {
     document.getElementById('importFileInput').click();
   });
@@ -327,50 +321,12 @@ function setupModalListeners() {
     if (pendingResolve) pendingResolve(confirmed ? 'overwrite' : null);
   });
 }
-const FOCUSABLE_SELECTOR = [
-  'a[href]',
-  'button:not([disabled])',
-  'input:not([disabled])',
-  'select:not([disabled])',
-  'textarea:not([disabled])',
-  '[tabindex]:not([tabindex="-1"])'
-].join(', ');
-let activeModal = null;
-let modalReturnFocus = null;
-let modalDismissHandler = null;
-function getFocusableElements(modal) {
-  return Array.from(modal.querySelectorAll(FOCUSABLE_SELECTOR))
-    .filter(el => el.offsetParent !== null || el === document.activeElement);
-}
-function handleModalKeydown(e) {
-  if (!activeModal) return;
-  if (e.key === 'Escape') {
-    e.preventDefault();
-    if (modalDismissHandler) modalDismissHandler();
-    return;
-  }
-  if (e.key !== 'Tab') return;
-  const focusable = getFocusableElements(activeModal);
-  if (focusable.length === 0) {
-    e.preventDefault();
-    return;
-  }
-  const first = focusable[0];
-  const last = focusable[focusable.length - 1];
-  if (e.shiftKey && document.activeElement === first) {
-    e.preventDefault();
-    last.focus();
-  } else if (!e.shiftKey && document.activeElement === last) {
-    e.preventDefault();
-    first.focus();
-  }
-}
 function activateModal(modalId, { initialFocusId, onDismiss } = {}) {
   const modal = document.getElementById(modalId);
   if (!modal) return;
   modalReturnFocus = document.activeElement;
   activeModal = modal;
-  modalDismissHandler = onDismiss || null;
+  modalDismiss = onDismiss || null;
   modal.classList.add('active');
   document.addEventListener('keydown', handleModalKeydown, true);
   requestAnimationFrame(() => {
@@ -387,7 +343,7 @@ function deactivateModal(modalId) {
   if (activeModal === modal) {
     document.removeEventListener('keydown', handleModalKeydown, true);
     activeModal = null;
-    modalDismissHandler = null;
+    modalDismiss = null;
     if (modalReturnFocus && typeof modalReturnFocus.focus === 'function') {
       modalReturnFocus.focus();
     }
@@ -438,156 +394,32 @@ function updateExportScopeLabel() {
     ? `匯出已選取的 ${count} 篇`
     : `匯出目前列表的 ${count} 篇`;
 }
-function getArticleSearchText(article) {
-  let text = searchTextCache.get(article);
-  if (text === undefined) {
-    const postPath = (article.postLink || '').replace(/^https?:\/\/[^/]+/i, '');
-    text = [article.content, article.author, ...(article.tags || []), postPath]
-      .map(value => value || '')
-      .join('\n')
-      .toLowerCase();
-    searchTextCache.set(article, text);
-  }
-  return text;
-}
 function applyFilters({ keepRendered = false, announceResults = false } = {}) {
-  const searchTerm = document.getElementById('searchInput').value.trim().toLowerCase();
-  filteredArticles = allArticles.filter(article => {
-    if (!matchesFilter(article)) return false;
-    return !searchTerm || getArticleSearchText(article).includes(searchTerm);
-  });
+  filteredArticles = filterArticles(allArticles, currentFilter, currentFilterValue, document.getElementById('searchInput').value);
   sortArticles();
+  if (currentPreviewArticle) {
+    currentPreviewIndex = filteredArticles.findIndex(a => a.id === currentPreviewArticle.id);
+    if (currentPreviewIndex >= 0) currentPreviewArticle = filteredArticles[currentPreviewIndex];
+    renderPreviewNav();
+  }
   renderArticles({ keepRendered });
   renderFilterNav();
   if (announceResults) {
     announce(filteredArticles.length === 0 ? '找不到符合的貼文' : `找到 ${filteredArticles.length} 篇貼文`);
   }
 }
-function announce(message) {
-  const region = document.getElementById('liveStatus');
-  if (!region) return;
-  clearTimeout(announceTimer);
-  region.textContent = '';
-  announceTimer = setTimeout(() => {
-    region.textContent = message;
-  }, ANNOUNCE_DELAY_MS);
-}
 function announceSelection() {
   announce(selectedArticleIds.size > 0 ? `已選取 ${selectedArticleIds.size} 篇` : '已取消全部選取');
 }
-function isFocusLost() {
-  const active = document.activeElement;
-  return !active || active === document.body || !active.isConnected || active.disabled;
-}
-function getCardFocusSelector(el) {
-  if (el.classList.contains('article-checkbox')) return '.article-checkbox';
-  if (el.dataset.action === 'filter-tag') return `[data-action="filter-tag"][data-tag="${CSS.escape(el.dataset.tag)}"]`;
-  if (el.dataset.action) return `[data-action="${el.dataset.action}"]`;
-  return el.tagName.toLowerCase();
-}
-function captureCardFocus(container) {
-  const active = document.activeElement;
-  const card = active && container.contains(active) ? active.closest('.article-card') : null;
-  if (!card) return null;
-  const cards = Array.from(container.querySelectorAll('.article-card'));
-  return { id: card.dataset.id, index: cards.indexOf(card), selector: getCardFocusSelector(active) };
-}
-function restoreCardFocus(container, focus) {
-  if (!focus) return;
-  const card = container.querySelector(`.article-card[data-id="${CSS.escape(focus.id)}"]`);
-  const target = card ? card.querySelector(focus.selector) : null;
-  if (target) {
-    target.focus();
-    return;
-  }
-  focusArticleCardAt(focus.index);
-}
-function focusArticleCardAt(index) {
-  const cards = document.querySelectorAll('#articlesContainer .article-card');
-  const card = cards.length > 0 ? cards[Math.min(Math.max(index, 0), cards.length - 1)] : null;
-  const target = card ? card.querySelector('.article-checkbox') : document.getElementById('articleListHeading');
-  if (target) target.focus();
-}
-function focusArticleCard(articleId) {
-  const card = document.querySelector(`#articlesContainer .article-card[data-id="${CSS.escape(articleId)}"]`);
-  const target = card ? card.querySelector('.article-checkbox') : document.getElementById('articleListHeading');
-  if (target) target.focus();
-}
-function focusRestoredArticle(articleId) {
-  if (isFocusLost() || document.activeElement.closest('#toastContainer')) {
-    focusArticleCard(articleId);
-  }
-}
-function matchesFilter(article) {
-  return articleMatchesFilter(article, currentFilter, currentFilterValue);
-}
-function articleMatchesFilter(article, filter, value) {
-  switch (filter) {
-    case 'all':
-      return true;
-    case 'author':
-      if (!value) return true;
-      return (article.author || '').toLowerCase() === value.toLowerCase();
-    case 'tag':
-      if (!value) return true;
-      return (article.tags || []).some(tag =>
-        (tag || '').toLowerCase() === value.toLowerCase()
-      );
-    case 'noContent':
-      return !article.content || !article.content.trim();
-    case 'noTimestamp':
-      if (!article.timestamp) return true;
-      if (!article.timestampTitle) {
-        const timestamp = new Date(article.timestamp).getTime();
-        const savedAt = new Date(article.savedAt).getTime();
-        if (Math.abs(timestamp - savedAt) < 60000) return true;
-      }
-      return false;
-    case 'expired':
-      return isExpiredArticle(article);
-    default:
-      return true;
-  }
-}
-function getArticleSortKey(article, field) {
-  const parseDate = (dStr) => {
-    if (!dStr) return 0;
-    const parsed = new Date(dStr).getTime();
-    return isNaN(parsed) ? 0 : parsed;
-  };
-  switch (field) {
-    case 'timestamp':
-      return parseDate(article.timestamp);
-    case 'author':
-      return (article.author || '').toLowerCase();
-    default:
-      return parseDate(article.savedAt);
-  }
-}
 function sortArticles() {
-  const [field, order] = currentSort.split('-');
-  const direction = order === 'asc' ? 1 : -1;
-  const keyed = filteredArticles.map(article => ({ article, key: getArticleSortKey(article, field) }));
-  keyed.sort((a, b) => {
-    const cmp = typeof a.key === 'string' ? sortCollator.compare(a.key, b.key) : a.key - b.key;
-    return direction * cmp;
-  });
-  filteredArticles = keyed.map(entry => entry.article);
-}
-function setArticleListSemantics(container, hasCards) {
-  if (hasCards) {
-    container.setAttribute('role', 'list');
-    container.setAttribute('aria-labelledby', 'articleListHeading');
-  } else {
-    container.removeAttribute('role');
-    container.removeAttribute('aria-labelledby');
-  }
+  filteredArticles = sortArticleList(filteredArticles, currentSort);
 }
 function renderArticles({ keepRendered = false } = {}) {
   const container = document.getElementById('articlesContainer');
   if (!container) return;
   if (loadMoreObserver) loadMoreObserver.disconnect();
   masonryObserver.disconnect();
+  pendingScrollTop = keepRendered ? document.getElementById('articlesList').scrollTop : null;
   const focus = captureCardFocus(container);
   container.innerHTML = '';
   container.classList.toggle('is-entering', !keepRendered);
@@ -603,7 +435,7 @@ function renderArticles({ keepRendered = false } = {}) {
     empty.innerHTML = `
       <img class="empty-mascot" src="images/mascot-320.webp" alt="" width="320" height="334">
       <p class="empty-title">${allArticles.length === 0 ? '尚未儲存任何貼文' : '找不到符合的貼文'}</p>
-      <p class="empty-description">${allArticles.length === 0 ? '在 Threads 貼文選單點「取得內嵌程式碼」，就會自動存到這裡。' : '換個分類或搜尋關鍵字試試。'}</p>
+      <p class="empty-description">${allArticles.length === 0 ? '在 Threads 貼文下方點「分享」→「內嵌程式碼」，就會自動存到這裡。' : '換個分類或搜尋關鍵字試試。'}</p>
     `;
     container.appendChild(empty);
     updateSelectionUI();
@@ -644,7 +476,7 @@ function appendArticleCards(container, count) {
     if (!loadMoreObserver) {
       loadMoreObserver = new IntersectionObserver((entries) => {
         if (entries.some(entry => entry.isIntersecting)) renderMoreArticles();
-      }, { rootMargin: LOAD_MORE_ROOT_MARGIN });
+      }, { rootMargin: LOAD_MORE_ROOT_MARGIN, scrollMargin: LOAD_MORE_ROOT_MARGIN });
     }
     loadMoreObserver.observe(loadMoreBtn);
   }
@@ -666,6 +498,7 @@ function refreshRenderedCard(article) {
   masonryObserver.observe(nextCard);
   if (focus && focus.id === article.id) restoreCardFocus(container, focus);
 }
+let pendingScrollTop = null;
 const masonryObserver = new ResizeObserver((entries) => {
   const container = document.getElementById('articlesContainer');
   const style = getComputedStyle(container);
@@ -675,6 +508,10 @@ const masonryObserver = new ResizeObserver((entries) => {
     const height = borderBoxSize[0].blockSize;
     target.style.gridRowEnd = `span ${Math.ceil((height + gap) / rowHeight)}`;
   });
+  if (pendingScrollTop !== null) {
+    document.getElementById('articlesList').scrollTop = pendingScrollTop;
+    pendingScrollTop = null;
+  }
 });
 function findArticleById(articleId) {
   return allArticles.find(a => a.id === articleId) || null;
@@ -695,16 +532,6 @@ function cloneCardIcon(name) {
     cardIconCache.set(name, icon);
   }
   return icon.cloneNode(true);
-}
-function getArticleLabel(article) {
-  const author = article.author || '未填寫作者';
-  const postedAt = article.timestampTitle || (article.timestamp ? formatTime(article.timestamp) : '');
-  return postedAt ? `${author} 於 ${postedAt}發布的貼文` : `${author} 的貼文`;
-}
-function formatFullTime(isoString) {
-  const date = new Date(isoString);
-  if (!isoString || isNaN(date.getTime())) return '';
-  return date.toLocaleString('zh-TW', { dateStyle: 'long', timeStyle: 'short' });
 }
 function createRowTime(article) {
   const useSavedTime = currentSort.startsWith('savedAt');
@@ -948,13 +775,6 @@ function toggleSelectAll(checked) {
   updateSelectionUI();
   announceSelection();
 }
-function showCopyFeedback(button) {
-  clearTimeout(copyFeedbackTimers.get(button));
-  button.dataset.feedback = 'copied';
-  copyFeedbackTimers.set(button, setTimeout(() => {
-    delete button.dataset.feedback;
-  }, COPY_FEEDBACK_MS));
-}
 async function copyTextToClipboard(text, successMessage, button) {
   try {
     await navigator.clipboard.writeText(text);
@@ -966,118 +786,25 @@ async function copyTextToClipboard(text, successMessage, button) {
     showToast('複製失敗，瀏覽器權限受限', { type: 'error' });
   }
 }
-function getToastDuration(message, isError) {
-  const baseDuration = isError ? TOAST_ERROR_DURATION_MS : TOAST_DURATION_MS;
-  return Math.max(baseDuration, String(message).length * TOAST_MS_PER_CHAR);
-}
-function fadeOutToast(toast) {
-  toast.classList.add('fade-out');
-  toast.addEventListener('animationend', (e) => {
-    if (e.target === toast) toast.remove();
-  });
-}
-function appendStreamedText(target, text) {
-  const spoken = document.createElement('span');
-  spoken.className = 'sr-only';
-  spoken.textContent = text;
-  const visual = document.createElement('span');
-  visual.setAttribute('aria-hidden', 'true');
-  let index = 0;
-  for (const { segment } of textSegmenter.segment(text)) {
-    const char = document.createElement('span');
-    char.className = 'stream-char';
-    char.style.setProperty('--char-index', index++);
-    char.textContent = segment;
-    visual.appendChild(char);
-  }
-  target.append(spoken, visual);
-}
-function startToastTimer(toast, duration, onExpire) {
-  let remaining = duration;
-  let startedAt = 0;
-  let timer = null;
-  let stopped = false;
-  const isHeld = () => toast.matches(':hover') || toast.contains(document.activeElement);
-  const resume = () => {
-    if (stopped || timer || isHeld()) return;
-    startedAt = Date.now();
-    timer = setTimeout(() => {
-      timer = null;
-      stopped = true;
-      onExpire();
-    }, remaining);
-  };
-  const pause = () => {
-    if (!timer) return;
-    clearTimeout(timer);
-    timer = null;
-    remaining = Math.max(0, remaining - (Date.now() - startedAt));
-  };
-  toast.addEventListener('mouseenter', pause);
-  toast.addEventListener('focusin', pause);
-  toast.addEventListener('mouseleave', resume);
-  toast.addEventListener('focusout', () => setTimeout(resume));
-  resume();
-  return {
-    stop() {
-      stopped = true;
-      clearTimeout(timer);
-      timer = null;
-    }
-  };
-}
-function showToast(message, options = {}) {
-  const container = document.getElementById('toastContainer');
-  if (!container) return;
-  const isError = options.type === 'error';
-  const toast = document.createElement('div');
-  toast.className = isError ? 'toast toast-error' : 'toast';
-  appendStreamedText(toast, String(message));
-  container.appendChild(toast);
-  if (isError) void playSound('error');
-  const duration = options.duration || getToastDuration(message, isError);
-  startToastTimer(toast, duration, () => fadeOutToast(toast));
-}
-function showUndoToast(message, onUndo, duration = UNDO_TOAST_DURATION_MS) {
-  const container = document.getElementById('toastContainer');
-  if (!container) return;
-  container.querySelectorAll('.toast-undo').forEach(el => el.remove());
-  const toast = document.createElement('div');
-  toast.className = 'toast toast-undo';
-  const text = document.createElement('span');
-  appendStreamedText(text, message);
-  const undoBtn = document.createElement('button');
-  undoBtn.type = 'button';
-  undoBtn.className = 'toast-undo-btn';
-  undoBtn.textContent = '復原';
-  let settled = false;
-  let toastTimer = null;
-  const dismiss = () => {
-    if (settled) return;
-    settled = true;
-    toastTimer.stop();
-    fadeOutToast(toast);
-  };
-  undoBtn.addEventListener('click', async () => {
-    if (settled) return;
-    dismiss();
-    await onUndo();
-  });
-  toast.appendChild(text);
-  toast.appendChild(undoBtn);
-  container.appendChild(toast);
-  toastTimer = startToastTimer(toast, duration, dismiss);
-}
 async function restoreArticles(deletedArticles, message) {
   const presentKeys = new Set(allArticles.map(getArticleStorageKey));
-  const restorable = deletedArticles.filter(a => !presentKeys.has(getArticleStorageKey(a)));
-  await saveArticleRecords(restorable);
-  allArticles = sortArticlesBySavedAt([...allArticles, ...restorable]);
+  const restorable = Object.values(toArticleRecords(deletedArticles.filter(a => !presentKeys.has(getArticleStorageKey(a)))));
+  await addArticlesBeforeSaving(restorable);
   applyFilters({ keepRendered: true });
   calculateStatistics();
   focusRestoredArticle(deletedArticles[0].id);
   showToast(message);
   void playSound('undo');
+}
+async function addArticlesBeforeSaving(articles) {
+  allArticles = sortArticlesBySavedAt([...allArticles, ...articles]);
+  try {
+    await saveArticleRecords(articles);
+  } catch (err) {
+    const addedKeys = new Set(articles.map(getArticleStorageKey));
+    allArticles = allArticles.filter(a => !addedKeys.has(getArticleStorageKey(a)));
+    throw err;
+  }
 }
 function createProgressToast(initialMessage) {
   const container = document.getElementById('toastContainer');
@@ -1122,16 +849,7 @@ async function batchCopyEmbedCodes() {
     showToast('選取的貼文中不包含任何內嵌程式碼');
     return;
   }
-  const codes = targets.map(article => {
-    let blockquoteOnly = article.embedCode;
-    let previous;
-    do {
-      previous = blockquoteOnly;
-      blockquoteOnly = blockquoteOnly.replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, '');
-    } while (blockquoteOnly !== previous);
-    blockquoteOnly = blockquoteOnly.trim();
-    return blockquoteOnly;
-  }).join('\n\n');
+  const codes = targets.map(article => stripScriptTags(article.embedCode)).join('\n\n');
   await copyTextToClipboard(codes, `已批次複製 ${targets.length} 篇內嵌程式碼`, document.getElementById('batchCopyEmbedBtn'));
 }
 async function deleteArticle(articleId) {
@@ -1151,7 +869,7 @@ async function deleteArticle(articleId) {
   applyFilters({ keepRendered: true });
   calculateStatistics();
   void playSound('delete');
-  showUndoToast('已刪除 1 篇貼文', () => restoreArticles(deleted, '已復原貼文'));
+  showUndoToast('已刪除 1 篇貼文', { onUndo: () => restoreArticles(deleted, '已復原貼文') });
 }
 async function batchDeleteArticles() {
   if (selectedArticleIds.size === 0) return;
@@ -1172,7 +890,7 @@ async function batchDeleteArticles() {
   calculateStatistics();
   if (isFocusLost()) focusArticleCardAt(firstDeletedIndex);
   void playSound('delete');
-  showUndoToast(`已批次刪除 ${count} 篇貼文`, () => restoreArticles(deleted, `已復原 ${count} 篇貼文`));
+  showUndoToast(`已批次刪除 ${count} 篇貼文`, { onUndo: () => restoreArticles(deleted, `已復原 ${count} 篇貼文`) });
 }
 async function clearAllArticles() {
   if (allArticles.length === 0) {
@@ -1194,7 +912,7 @@ async function clearAllArticles() {
   applyFilters();
   calculateStatistics();
   void playSound('delete');
-  showUndoToast(`已清除 ${snapshot.length} 篇貼文`, () => restoreArticles(snapshot, '已復原全部貼文'));
+  showUndoToast(`已清除 ${snapshot.length} 篇貼文`, { onUndo: () => restoreArticles(snapshot, '已復原全部貼文') });
 }
 async function updateAllTimestamps() {
   const updateBtn = document.getElementById('updateTimestampsBtn');
@@ -1276,6 +994,15 @@ async function updateAllTimestamps() {
       workerTab = null;
     }
   }
+  const closeWorkerTabOnExit = async () => {
+    if (!workerTab) return;
+    try {
+      await chrome.tabs.remove(workerTab.id);
+    } catch (err) {
+      console.warn('[Dashboard] 無法關閉暫時分頁:', err);
+    }
+  };
+  window.addEventListener('pagehide', closeWorkerTabOnExit);
   const pendingArticles = new Set();
   let persistFailed = false;
   async function flushPendingUpdates() {
@@ -1331,18 +1058,7 @@ async function updateAllTimestamps() {
             markArticleAsExpired(article, postInfo.reason);
             failCount++;
           } else {
-            clearArticleExpiredStatus(article);
-            if (postInfo.datetime) {
-              article.timestamp = postInfo.datetime;
-              article.timestampTitle = postInfo.title || '';
-            }
-            if (typeof postInfo.content === 'string' && !postInfo.content.includes('加入 Threads 即可分享意見')) {
-              article.content = postInfo.content;
-            }
-            if (Array.isArray(postInfo.tags)) {
-              article.tags = postInfo.tags;
-            }
-            article.timestampUpdatedAt = new Date().toISOString();
+            applyActivePostInfo(article, postInfo);
             successCount++;
           }
         } else {
@@ -1366,6 +1082,7 @@ async function updateAllTimestamps() {
       }
     }
   } finally {
+    window.removeEventListener('pagehide', closeWorkerTabOnExit);
     await closeWorkerTab();
     await flushPendingUpdates();
     wasCancelled = cancelUpdateRequested;
@@ -1452,7 +1169,7 @@ async function fetchPostInfoFromTab(tabId, postLink) {
     const results = await chrome.scripting.executeScript({
       target: { tabId: tabId },
       func: extractPostInfoFromPage,
-      args: [safeUrl, POST_INFO_CHECK_INTERVAL_MS]
+      args: [safeUrl, extractThreadsPostIdFromLink(safeUrl), POST_INFO_CHECK_INTERVAL_MS]
     });
     if (results && results[0] && results[0].result) {
       return results[0].result;
@@ -1490,7 +1207,7 @@ function waitForTabNavigation(tabId) {
     chrome.tabs.onRemoved.addListener(removeListener);
   });
 }
-async function extractPostInfoFromPage(requestedPostLink, checkIntervalMs) {
+async function extractPostInfoFromPage(requestedPostLink, requestedPostId, checkIntervalMs) {
   const createExpiredPostResult = (reason) => ({
     status: 'expired',
     reason,
@@ -1507,17 +1224,21 @@ async function extractPostInfoFromPage(requestedPostLink, checkIntervalMs) {
       /See\s*what\s*@.+\s*is\s*saying\s*on\s*Threads/i
     ].some(pattern => pattern.test(normalizedText));
   };
+  const isMediaPlaceholderSummary = (text) => /^[▓\s]+$/.test(text);
   const isContentScriptReady = () => typeof findPostElementFromPostLink === 'function' &&
     typeof extractPostContent === 'function' &&
     typeof extractTags === 'function';
   return new Promise((resolve) => {
     const check = () => {
-      const bodyText = document.body ? (document.body.innerText || document.body.textContent || '') : '';
-      const isExplicitlyNotFound = /此頁面無法使用|此串文已被移除|This page isn't available|Page Not Found|Sorry, this page isn't available/i.test(bodyText) ||
-        /Page Not Found/i.test(document.title || '');
-      if (isExplicitlyNotFound) {
-        resolve(createExpiredPostResult('post-not-found'));
-        return true;
+      const isRequestedPostShown = !!requestedPostId && !!document.querySelector(`a[href*="/post/${requestedPostId}"], a[href*="/t/${requestedPostId}"]`);
+      if (!isRequestedPostShown) {
+        const bodyText = document.body ? (document.body.innerText || document.body.textContent || '') : '';
+        const isExplicitlyNotFound = /此頁面無法使用|此串文已被移除|This page isn't available|Page Not Found|Sorry, this page isn't available/i.test(bodyText) ||
+          /Page Not Found/i.test(document.title || '');
+        if (isExplicitlyNotFound) {
+          resolve(createExpiredPostResult('post-not-found'));
+          return true;
+        }
       }
       if (!isContentScriptReady()) {
         return false;
@@ -1551,8 +1272,9 @@ async function extractPostInfoFromPage(requestedPostLink, checkIntervalMs) {
           } catch (e) { }
         }
       }
-      const content = extractPostContent(requestedPostElement);
       const metaDescription = document.querySelector('meta[property="og:description"]')?.getAttribute('content') || '';
+      const summaryContent = isPlatformPlaceholderSummary(metaDescription) || isMediaPlaceholderSummary(metaDescription) ? '' : metaDescription.replaceAll(String.fromCharCode(0xF000), '@').trim();
+      const content = extractPostContent(requestedPostElement) || (datetime ? summaryContent : '');
       if (!datetime && !content && isPlatformPlaceholderSummary(metaDescription)) {
         resolve(createExpiredPostResult('fallback-summary'));
         return true;
@@ -1603,25 +1325,6 @@ async function extractPostInfoFromPage(requestedPostLink, checkIntervalMs) {
     }
   });
 }
-function buildThreadsEmbedCode(postLink) {
-  if (!postLink) return '';
-  const match = postLink.match(/\/(post|t)\/([^\/\?]+)/);
-  const postId = match ? match[2] : '';
-  return applyEmbedTheme(
-    `<blockquote class="text-post-media" data-text-post-permalink="${postLink}" data-text-post-version="0" id="ig-tp-${postId}" style=" background:#FFF; border-width: 1px; border-style: solid; border-color: #00000026; border-radius: 16px; max-width:650px; margin: 1px; min-width:270px; padding:0; width:99.375%; width:-webkit-calc(100% - 2px); width:calc(100% - 2px);"> <a href="${postLink}" style=" background:#FFFFFF; line-height:0; padding:0 0; text-align:center; text-decoration:none; width:100%; font-family: -apple-system, BlinkMacSystemFont, sans-serif;" target="_blank"> <div style=" padding: 40px; display: flex; flex-direction: column; align-items: center;"><div style=" display:block; height:32px; width:32px; padding-bottom:20px;"> <svg aria-label="Threads" height="32px" role="img" viewBox="0 0 192 192" width="32px" xmlns="http://www.w3.org/2000/svg"> <path d="M141.537 88.9883C140.71 88.5919 139.87 88.2104 139.019 87.8451C137.537 60.5382 122.616 44.905 97.5619 44.745C97.4484 44.7443 97.3355 44.7443 97.222 44.7443C82.2364 44.7443 69.7731 51.1409 62.102 62.7807L75.881 72.2328C81.6116 63.5383 90.6052 61.6848 97.2286 61.6848C97.3051 61.6848 97.3819 61.6848 97.4576 61.6855C105.707 61.7381 111.932 64.1366 115.961 68.814C118.893 72.2193 120.854 76.925 121.825 82.8638C114.511 81.6207 106.601 81.2385 98.145 81.7233C74.3247 83.0954 59.0111 96.9879 60.0396 116.292C60.5615 126.084 65.4397 134.508 73.775 140.011C80.8224 144.663 89.899 146.938 99.3323 146.423C111.79 145.74 121.563 140.987 128.381 132.296C133.559 125.696 136.834 117.143 138.28 106.366C144.217 109.949 148.617 114.664 151.047 120.332C155.179 129.967 155.42 145.8 142.501 158.708C131.182 170.016 117.576 174.908 97.0135 175.059C74.2042 174.89 56.9538 167.575 45.7381 153.317C35.2355 139.966 29.8077 120.682 29.6052 96C29.8077 71.3178 35.2355 52.0336 45.7381 38.6827C56.9538 24.4249 74.2039 17.11 97.0132 16.9405C119.988 17.1113 137.539 24.4614 149.184 38.788C154.894 45.8136 159.199 54.6488 162.037 64.9503L178.184 60.6422C174.744 47.9622 169.331 37.0357 161.965 27.974C147.036 9.60668 125.202 0.195148 97.0695 0H96.9569C68.8816 0.19447 47.2921 9.6418 32.7883 28.0793C19.8819 44.4864 13.2244 67.3157 13.0007 95.9325L13 96L13.0007 96.0675C13.2244 124.684 19.8819 147.514 32.7883 163.921C47.2921 182.358 68.8816 191.806 96.9569 192H97.0695C122.03 191.827 139.624 185.292 154.118 170.811C173.081 151.866 172.51 128.119 166.26 113.541C161.776 103.087 153.227 94.5962 141.537 88.9883ZM98.4405 129.507C88.0005 130.095 77.1544 125.409 76.6196 115.372C76.2232 107.93 81.9158 99.626 99.0812 98.6368C101.047 98.5234 102.976 98.468 104.871 98.468C111.106 98.468 116.939 99.0737 122.242 100.233C120.264 124.935 108.662 128.946 98.4405 129.507Z" /></svg></div><div style=" font-size: 15px; line-height: 21px; color: #000000; font-weight: 600; "> 在 Threads 查看</div></div></a></blockquote>\n` +
-    `<script async src="https://www.threads.com/embed.js"></script>`
-  );
-}
-function sanitizeUrl(rawUrl, base = 'https://www.threads.com') {
-  if (!rawUrl || typeof rawUrl !== 'string') return '#';
-  try {
-    const url = new URL(rawUrl, base);
-    if (!['http:', 'https:'].includes(url.protocol)) return '#';
-    return url.href;
-  } catch (err) {
-    return '#';
-  }
-}
 function extractThreadsPostIdFromLink(link) {
   if (!link || typeof link !== 'string') return '';
   const cleanLink = link.split(/[?#]/)[0].replace(/\/+$/, '');
@@ -1632,9 +1335,6 @@ function isSameThreadsPostLink(expectedLink, actualLink) {
   const expectedPostId = extractThreadsPostIdFromLink(expectedLink);
   const actualPostId = extractThreadsPostIdFromLink(actualLink);
   return !!expectedPostId && !!actualPostId && expectedPostId === actualPostId;
-}
-function isExpiredArticle(article) {
-  return article?.status === 'expired' || !!article?.expiredAt || !!article?.expiredReason;
 }
 function markArticleAsExpired(article, reason) {
   article.status = 'expired';
@@ -1648,161 +1348,30 @@ function clearArticleExpiredStatus(article) {
   delete article.expiredReason;
   delete article.expiredCheckedAt;
 }
-function formatTime(isoString) {
-  if (!isoString) return '未知';
-  const date = new Date(isoString);
-  if (isNaN(date.getTime())) return '未知';
-  const now = new Date();
-  const diffMs = now - date;
-  const diffMins = Math.floor(diffMs / 60000);
-  const diffHours = Math.floor(diffMs / 3600000);
-  const diffDays = Math.floor(diffMs / 86400000);
-  if (diffMins < 1) return '剛剛';
-  if (diffMins < 60) return `${diffMins} 分鐘前`;
-  if (diffHours < 24) return `${diffHours} 小時前`;
-  if (diffDays < 7) return `${diffDays} 天前`;
-  return date.toLocaleDateString('zh-TW', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric'
-  });
+function applyActivePostInfo(article, postInfo) {
+  clearArticleExpiredStatus(article);
+  if (postInfo.datetime) {
+    article.timestamp = postInfo.datetime;
+    article.timestampTitle = postInfo.title || '';
+  }
+  const keepsSavedText = !postInfo.content && !!article.content;
+  if (!keepsSavedText && typeof postInfo.content === 'string' && !postInfo.content.includes('加入 Threads 即可分享意見')) {
+    article.content = postInfo.content;
+  }
+  if (!keepsSavedText && Array.isArray(postInfo.tags)) {
+    article.tags = postInfo.tags;
+  }
+  article.timestampUpdatedAt = new Date().toISOString();
 }
 function getExportTargetArticles() {
-  if (selectedArticleIds.size > 0) {
-    const selectedList = filteredArticles.filter(a => selectedArticleIds.has(a.id));
-    return selectedList.length === selectedArticleIds.size
-      ? selectedList
-      : allArticles.filter(a => selectedArticleIds.has(a.id));
-  }
-  return filteredArticles;
-}
-async function exportAllEmbedCodes() {
-  const targetArticles = getExportTargetArticles();
-  if (targetArticles.length === 0) {
-    showToast('沒有內嵌程式碼可以匯出');
-    return;
-  }
-  const articlesWithEmbed = targetArticles.filter(a => a.embedCode);
-  if (articlesWithEmbed.length === 0) {
-    showToast('沒有內嵌程式碼可以匯出');
-    return;
-  }
-  const postsArray = articlesWithEmbed.map((article) => {
-    let blockquoteOnly = article.embedCode;
-    let previous;
-    do {
-      previous = blockquoteOnly;
-      blockquoteOnly = blockquoteOnly.replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, '');
-    } while (blockquoteOnly !== previous);
-    blockquoteOnly = blockquoteOnly.trim();
-    const escapedCode = blockquoteOnly
-      .replace(/\\/g, '\\\\')
-      .replace(/'/g, "\\'");
-    return `    '${escapedCode}'`;
-  }).join(',\n');
-  const jsContent = `const posts = [\n${postsArray}\n];`;
-  downloadFile(jsContent, `threads-embed-codes-${new Date().toISOString().split('T')[0]}.js`, 'text/javascript');
-  const isSelected = selectedArticleIds.size > 0;
-  showToast(`已匯出 ${isSelected ? '已選取的 ' : ''}${articlesWithEmbed.length} 個內嵌程式碼`);
-  void playSound('complete');
-}
-async function exportFeaturedData() {
-  const targetArticles = getExportTargetArticles();
-  if (targetArticles.length === 0) {
-    showToast('沒有資料可以匯出');
-    return;
-  }
-  const exportData = targetArticles.map((article) => {
-    let blockquoteOnly = article.embedCode || '';
-    let previous;
-    do {
-      previous = blockquoteOnly;
-      blockquoteOnly = blockquoteOnly.replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, '');
-    } while (blockquoteOnly !== previous);
-    blockquoteOnly = blockquoteOnly.trim();
-    let author = article.author || '';
-    if (author.startsWith('@')) {
-      author = author.substring(1);
-    }
-    return {
-      embedCode: blockquoteOnly,
-      postLink: article.postLink || '',
-      author: author,
-      content: article.content || '',
-      tags: article.tags || [],
-      ...pickEmbeddableFields(article)
-    };
-  });
-  const jsContent = `const posts = ${JSON.stringify(exportData, null, 4)};`;
-  downloadFile(jsContent, `threads-featured-data-${new Date().toISOString().split('T')[0]}.js`, 'text/javascript');
-  const isSelected = selectedArticleIds.size > 0;
-  showToast(`已匯出 ${isSelected ? '已選取的 ' : ''}${exportData.length} 筆精選格式資料`);
-  void playSound('complete');
-}
-async function exportFullData() {
-  const targetArticles = getExportTargetArticles();
-  if (targetArticles.length === 0) {
-    showToast('沒有資料可以匯出');
-    return;
-  }
-  const exportData = targetArticles.map((article) => {
-    let blockquoteOnly = article.embedCode || '';
-    let previous;
-    do {
-      previous = blockquoteOnly;
-      blockquoteOnly = blockquoteOnly.replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, '');
-    } while (blockquoteOnly !== previous);
-    blockquoteOnly = blockquoteOnly.trim();
-    return {
-      embedCode: blockquoteOnly,
-      postLink: article.postLink || '',
-      author: article.author || '',
-      content: article.content || '',
-      timestamp: article.timestamp || '',
-      timestampTitle: article.timestampTitle || '',
-      savedAt: article.savedAt || '',
-      tags: article.tags || [],
-      status: article.status || '',
-      expiredAt: article.expiredAt || '',
-      expiredReason: article.expiredReason || '',
-      expiredCheckedAt: article.expiredCheckedAt || '',
-      ...pickEmbeddableFields(article)
-    };
-  });
-  const jsContent = `const posts = ${JSON.stringify(exportData, null, 4)};`;
-  downloadFile(jsContent, `threads-full-data-${new Date().toISOString().split('T')[0]}.js`, 'text/javascript');
-  const isSelected = selectedArticleIds.size > 0;
-  showToast(`已匯出 ${isSelected ? '已選取的 ' : ''}${exportData.length} 筆完整資料`);
-  void playSound('complete');
-}
-function downloadFile(content, fileName, contentType) {
-  const blob = new Blob([content], { type: `${contentType};charset=utf-8` });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = fileName;
-  link.click();
-  URL.revokeObjectURL(url);
+  return getExportTargets(allArticles, filteredArticles, selectedArticleIds);
 }
 async function handleImportFile(event) {
   const file = event.target.files[0];
   if (!file) return;
   event.target.value = '';
   try {
-    const content = await file.text();
-    let importedArticles = [];
-    if (file.name.endsWith('.json')) {
-      const jsonData = JSON.parse(content);
-      if (Array.isArray(jsonData)) {
-        importedArticles = jsonData;
-      } else if (jsonData.savedArticles && Array.isArray(jsonData.savedArticles)) {
-        importedArticles = jsonData.savedArticles;
-      } else {
-        throw new Error('無效的 JSON 格式');
-      }
-    } else {
-      importedArticles = parseJsEmbedFile(content);
-    }
+    const importedArticles = await readImportFile(file);
     if (importedArticles.length === 0) {
       showToast('檔案中沒有可匯入的資料');
       return;
@@ -1813,14 +1382,12 @@ async function handleImportFile(event) {
       return;
     }
     if (mode === 'merge') {
-      const existingKeys = new Set(allArticles.map(getArticleStorageKey));
-      const newArticles = Object.values(toArticleRecords(importedArticles)).filter(a => !existingKeys.has(getArticleStorageKey(a)));
+      const newArticles = getNewImportedArticles(allArticles, importedArticles);
       if (newArticles.length === 0) {
         showToast('所有項目都已存在，無需匯入');
         return;
       }
-      await saveArticleRecords(newArticles);
-      allArticles = sortArticlesBySavedAt([...allArticles, ...newArticles]);
+      await addArticlesBeforeSaving(newArticles);
       showToast(`已匯入 ${newArticles.length} 筆新資料（跳過 ${importedArticles.length - newArticles.length} 筆重複）`);
     } else if (mode === 'overwrite') {
       allArticles = await replaceAllArticleRecords(allArticles, importedArticles);
@@ -1834,77 +1401,12 @@ async function handleImportFile(event) {
     showToast('匯入失敗：' + (err.message || '檔案格式錯誤'), { type: 'error' });
   }
 }
-function parseJsEmbedFile(content) {
-  const articles = [];
-  const jsonArrayMatch = content.match(/(?:const\s+)?posts\s*=\s*(\[[\s\S]*\])/);
-  if (jsonArrayMatch) {
-    try {
-      const jsonData = JSON.parse(jsonArrayMatch[1].trim());
-      if (Array.isArray(jsonData) && jsonData.length > 0) {
-        if (jsonData[0].timestamp !== undefined || jsonData[0].postLink !== undefined) {
-          return jsonData.map(item => {
-            let fullEmbedCode = item.embedCode || '';
-            if (fullEmbedCode && !fullEmbedCode.includes('<script')) {
-              fullEmbedCode = fullEmbedCode + '\n<script async src="https://www.threads.com/embed.js"></script>';
-            }
-            return {
-              id: item.id || `imported_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-              content: item.content || '',
-              author: item.author || '',
-              postLink: item.postLink || '',
-              embedCode: fullEmbedCode,
-              timestamp: item.timestamp || '',
-              timestampTitle: item.timestampTitle || '',
-              tags: item.tags || [],
-              savedAt: item.savedAt || new Date().toISOString(),
-              status: item.status || '',
-              expiredAt: item.expiredAt || '',
-              expiredReason: item.expiredReason || '',
-              expiredCheckedAt: item.expiredCheckedAt || '',
-              ...pickEmbeddableFields(item)
-            };
-          });
-        }
-      }
-    } catch (e) {
-      console.log('[Dashboard] JSON 格式解析失敗，嘗試解析簡易格式', e);
-    }
-  }
-  const arrayMatch = content.match(/(?:const\s+)?posts\s*=\s*\[([\s\S]*?)\];/);
-  if (arrayMatch) {
-    const arrayContent = arrayMatch[1];
-    const embedCodeRegex = /'((?:[^'\\]|\\.)*)'/g;
-    let match;
-    while ((match = embedCodeRegex.exec(arrayContent)) !== null) {
-      let embedCode = match[1];
-      embedCode = embedCode.replace(/\\'/g, "'").replace(/\\\\/g, '\\');
-      const linkMatch = embedCode.match(/data-text-post-permalink="([^"]+)"/);
-      const postLink = linkMatch ? linkMatch[1] : '';
-      if (postLink) {
-        const usernameMatch = postLink.match(/threads\.(?:com)\/@([^\/]+)/);
-        const username = usernameMatch ? `@${usernameMatch[1]}` : '匯入的貼文';
-        const fullEmbedCode = embedCode + '\n<script async src="https://www.threads.com/embed.js"></script>';
-        articles.push({
-          id: `imported_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-          content: '',
-          author: username,
-          postLink: postLink,
-          embedCode: fullEmbedCode,
-          timestamp: new Date().toISOString(),
-          tags: [],
-          savedAt: new Date().toISOString()
-        });
-      }
-    }
-  }
-  return articles;
-}
 function isAllowedEmbedOrigin(origin) {
   if (!origin) return false;
   try {
     const url = new URL(origin);
     const hostname = url.hostname.toLowerCase();
-    const allowedDomains = ['threads.net', 'threads.com', 'instagram.com'];
+    const allowedDomains = ['threads.net', 'threads.com'];
     return allowedDomains.some(domain => hostname === domain || hostname.endsWith('.' + domain));
   } catch (_) {
     return false;
@@ -1919,13 +1421,7 @@ function setupPreviewModalListeners() {
   const previewCopyEmbedBtn = document.getElementById('previewCopyEmbedBtn');
   previewCopyEmbedBtn.addEventListener('click', () => {
     if (!currentPreviewArticle) return;
-    let blockquoteOnly = currentPreviewArticle.embedCode || buildThreadsEmbedCode(currentPreviewArticle.postLink);
-    let previous;
-    do {
-      previous = blockquoteOnly;
-      blockquoteOnly = blockquoteOnly.replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, '');
-    } while (blockquoteOnly !== previous);
-    blockquoteOnly = blockquoteOnly.trim();
+    const blockquoteOnly = stripScriptTags(currentPreviewArticle.embedCode || buildThreadsEmbedCode(currentPreviewArticle.postLink));
     if (blockquoteOnly) {
       copyTextToClipboard(blockquoteOnly, '內嵌代碼已複製', previewCopyEmbedBtn);
     } else {
@@ -1936,7 +1432,8 @@ function setupPreviewModalListeners() {
     tabBtn.addEventListener('click', () => switchPreviewTab(tabBtn.dataset.tab));
   });
   window.addEventListener('message', (event) => {
-    if (!isAllowedEmbedOrigin(event.origin)) return;
+    const iframe = document.getElementById('previewIframe');
+    if (!iframe || event.source !== iframe.contentWindow || !isAllowedEmbedOrigin(event.origin)) return;
     try {
       let data = event.data;
       if (typeof data === 'string') {
@@ -1944,12 +1441,9 @@ function setupPreviewModalListeners() {
           data = JSON.parse(data);
         } catch (_) { }
       }
-      const iframe = document.getElementById('previewIframe');
       if (data && data.type === 'THREADS_EMBED_ERROR') {
-        if (iframe && event.source === iframe.contentWindow) {
-          clearTimeout(previewLoadTimer);
-          setPreviewState('error', 'Threads 不提供這篇貼文的內嵌卡片，可能是貼文已刪除、不公開，或只開放登入的使用者觀看（例如被列為敏感內容）。若是後者，在這個瀏覽器登入 Threads 後重新載入即可預覽；內嵌碼放到網站上時，未登入 Threads 或封鎖第三方 Cookie 的訪客也會看到錯誤。也可以切換到「原始碼與中繼資料」查看已儲存的內容，或按下方「在 Threads 開啟」。');
-        }
+        clearTimeout(previewLoadTimer);
+        setPreviewState('error', 'Threads 不提供這篇貼文的內嵌卡片，可能是貼文已刪除、不公開，或只開放登入的使用者觀看（例如被列為敏感內容）。若是後者，在這個瀏覽器登入 Threads 後重新載入即可預覽；內嵌碼放到網站上時，未登入 Threads 或封鎖第三方 Cookie 的訪客也會看到錯誤。也可以切換到「原始碼與中繼資料」查看已儲存的內容，或按下方「在 Threads 開啟」。');
         return;
       }
       if (data && typeof data === 'object') {
@@ -1972,9 +1466,7 @@ function setupPreviewModalListeners() {
           targetHeight = Number(data.scrollHeight);
         }
         if (targetHeight > 100 && targetHeight < 5000) {
-          if (iframe) {
-            iframe.style.height = `${targetHeight}px`;
-          }
+          iframe.style.height = `${targetHeight}px`;
         }
       }
     } catch (e) { }
@@ -2081,16 +1573,19 @@ function renderPreviewTimes(article) {
     times.append(dt, dd);
   });
 }
-function renderPreviewModalContent() {
-  if (!currentPreviewArticle) return;
-  const article = currentPreviewArticle;
+function renderPreviewNav() {
   const totalCount = filteredArticles.length || 1;
   const displayIndex = currentPreviewIndex >= 0 ? currentPreviewIndex + 1 : 1;
-  const authorName = article.author || '未填寫作者';
-  document.getElementById('previewAuthorTitle').textContent = authorName;
   document.getElementById('previewIndexCounter').textContent = `第 ${displayIndex} / ${totalCount} 篇`;
   document.getElementById('previewPrevBtn').disabled = currentPreviewIndex <= 0;
   document.getElementById('previewNextBtn').disabled = currentPreviewIndex >= totalCount - 1;
+}
+function renderPreviewModalContent() {
+  if (!currentPreviewArticle) return;
+  const article = currentPreviewArticle;
+  const authorName = article.author || '未填寫作者';
+  document.getElementById('previewAuthorTitle').textContent = authorName;
+  renderPreviewNav();
   document.getElementById('previewOpenThreadsLink').href = sanitizeUrl(article.postLink || '#');
   renderPreviewTimes(article);
   if (currentPreviewTab === 'embed') {
@@ -2190,13 +1685,4 @@ function renderRawPane(article) {
     </table>
   `;
   container.appendChild(metaCard);
-}
-function escapeHtml(str) {
-  if (str === null || str === undefined) return '';
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
 }

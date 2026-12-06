@@ -1,15 +1,7 @@
 const SEARCH_DEBOUNCE_MS = 180;
-const TOAST_DURATION_MS = 4000;
-const TOAST_ERROR_DURATION_MS = 6000;
-const TOAST_MS_PER_CHAR = 120;
-const UNDO_TOAST_DURATION_MS = 8000;
-const COPY_FEEDBACK_MS = 2500;
 const RENDER_BATCH_SIZE = 30;
 const LOAD_MORE_ROOT_MARGIN = '300px';
-const ANNOUNCE_DELAY_MS = 100;
-const RELATIVE_TIME_PATTERN = /前$|^剛剛$/;
 let searchDebounceTimer = null;
-let announceTimer = null;
 let allArticles = [];
 let filteredArticles = [];
 let currentSort = 'savedAt-desc';
@@ -18,10 +10,6 @@ let currentFilter = 'all';
 let currentFilterValue = '';
 let renderedCount = 0;
 let loadMoreObserver = null;
-const searchTextCache = new WeakMap();
-const sortCollator = new Intl.Collator('zh-TW');
-const textSegmenter = new Intl.Segmenter('zh-TW', { granularity: 'grapheme' });
-const copyFeedbackTimers = new WeakMap();
 const CARD_ICON_MARKUP = {
   view: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><line x1="20" y1="4" x2="11" y2="13"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>',
   copy: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
@@ -57,11 +45,22 @@ function pruneSelection() {
     if (!ids.has(id)) selectedArticleIds.delete(id);
   });
 }
-async function restoreDeletedArticles(deletedArticles) {
-  const presentKeys = new Set(allArticles.map(getArticleStorageKey));
-  const restorable = deletedArticles.filter(a => !presentKeys.has(getArticleStorageKey(a)));
-  await saveArticleRecords(restorable);
-  allArticles = sortArticlesBySavedAt([...allArticles, ...restorable]);
+function removeAfterUndoWindow(removed, message, { restoredMessage, keepRendered }) {
+  const getMissingFromList = () => {
+    const presentKeys = new Set(allArticles.map(getArticleStorageKey));
+    return removed.filter(a => !presentKeys.has(getArticleStorageKey(a)));
+  };
+  void playSound('delete');
+  showUndoToast(message, {
+    onUndo: () => {
+      allArticles = sortArticlesBySavedAt([...allArticles, ...getMissingFromList()]);
+      applyFilters({ keepRendered });
+      focusRestoredArticle(removed[0].id);
+      showToast(restoredMessage);
+      void playSound('undo');
+    },
+    onExpire: () => removeArticleRecords(getMissingFromList())
+  });
 }
 function setupStorageSync() {
   chrome.storage.onChanged.addListener((changes, areaName) => {
@@ -74,21 +73,6 @@ function setupStorageSync() {
     applyFilters({ keepRendered: true });
   });
 }
-function sanitizeUrl(rawUrl, base = 'https://www.threads.com') {
-  if (!rawUrl || typeof rawUrl !== 'string') return '#';
-  try {
-    const url = new URL(rawUrl, base);
-    if (!['http:', 'https:'].includes(url.protocol)) {
-      return '#';
-    }
-    return url.href;
-  } catch (err) {
-    return '#';
-  }
-}
-function isExpiredArticle(article) {
-  return article?.status === 'expired' || !!article?.expiredAt || !!article?.expiredReason;
-}
 if (typeof document !== 'undefined') {
   document.addEventListener('DOMContentLoaded', async () => {
     void setupThemePreference(null);
@@ -97,11 +81,14 @@ if (typeof document !== 'undefined') {
     const articlesContainer = document.getElementById('articlesContainer');
     articlesContainer.classList.add('is-entering');
     await loadArticles();
-    void Promise.allSettled(articlesContainer.getAnimations({ subtree: true }).map(animation => animation.finished))
-      .then(() => articlesContainer.classList.remove('is-entering'));
+    void clearEnteringAfterAnimations(articlesContainer);
     setupEventListeners();
     setupStorageSync();
   });
+}
+async function clearEnteringAfterAnimations(container) {
+  await Promise.allSettled(container.getAnimations({ subtree: true }).map(animation => animation.finished));
+  container.classList.remove('is-entering');
 }
 async function loadArticles() {
   try {
@@ -144,15 +131,15 @@ function setupEventListeners() {
       applyFilters({ announceResults: true });
     });
   }
-  document.getElementById('exportBtn').addEventListener('click', exportAllEmbedCodes);
-  const exportFeaturedBtn = document.getElementById('exportFeaturedBtn');
-  if (exportFeaturedBtn) {
-    exportFeaturedBtn.addEventListener('click', exportFeaturedData);
-  }
-  const exportFullBtn = document.getElementById('exportFullBtn');
-  if (exportFullBtn) {
-    exportFullBtn.addEventListener('click', exportFullData);
-  }
+  document.getElementById('exportBtn').addEventListener('click', () => {
+    exportEmbedCodes(getExportTargetArticles(), selectedArticleIds.size > 0);
+  });
+  document.getElementById('exportFeaturedBtn').addEventListener('click', () => {
+    exportFeaturedData(getExportTargetArticles(), selectedArticleIds.size > 0);
+  });
+  document.getElementById('exportFullBtn').addEventListener('click', () => {
+    exportFullData(getExportTargetArticles(), selectedArticleIds.size > 0);
+  });
   document.getElementById('importBtn').addEventListener('click', async () => {
     const source = await showImportSourceChoice();
     if (source === 'file') {
@@ -164,38 +151,7 @@ function setupEventListeners() {
     const text = await showImportPasteDialog();
     if (!text) return;
     try {
-      const imported = parseJsEmbedFile(text);
-      if (!imported || imported.length === 0) {
-        showToast('未辨識到任何匯入項目', { type: 'error' });
-        return;
-      }
-      const mode = await showImportModeChoice(imported.length);
-      if (!mode) {
-        showToast('已取消匯入');
-        return;
-      }
-      if (mode === 'merge') {
-        const existingKeys = new Set(allArticles.map(getArticleStorageKey));
-        const newArticles = Object.values(toArticleRecords(imported)).filter(a => !existingKeys.has(getArticleStorageKey(a)));
-        if (newArticles.length === 0) {
-          showToast('所有項目都已存在，無需匯入');
-          return;
-        }
-        await saveArticleRecords(newArticles);
-        allArticles = sortArticlesBySavedAt([...allArticles, ...newArticles]);
-        filteredArticles = [...allArticles];
-        sortArticles();
-        renderArticles();
-        showToast(`已匯入 ${newArticles.length} 筆新資料（跳過 ${imported.length - newArticles.length} 筆重複）`);
-        void playSound('complete');
-      } else {
-        allArticles = await replaceAllArticleRecords(allArticles, imported);
-        filteredArticles = [...allArticles];
-        sortArticles();
-        renderArticles();
-        showToast(`已匯入 ${allArticles.length} 筆資料（取代原有資料）`);
-        void playSound('complete');
-      }
+      await importArticles(parseJsEmbedFile(text), '未辨識到任何匯入項目');
     } catch (err) {
       console.error('[Popup] paste import error', err);
       showToast('貼上匯入失敗: ' + (err.message || '未知錯誤'), { type: 'error' });
@@ -227,113 +183,16 @@ function setupEventListeners() {
   document.getElementById('loadMoreContainer').addEventListener('click', handleLoadMoreClick);
   updateFilterValueOptions();
 }
-function getArticleSearchText(article) {
-  let text = searchTextCache.get(article);
-  if (text === undefined) {
-    const postPath = (article.postLink || '').replace(/^https?:\/\/[^/]+/i, '');
-    text = [article.content, article.author, ...(article.tags || []), postPath]
-      .map(value => value || '')
-      .join('\n')
-      .toLowerCase();
-    searchTextCache.set(article, text);
-  }
-  return text;
-}
 function applyFilters({ keepRendered = false, announceResults = false } = {}) {
-  const searchTerm = (document.getElementById('searchInput')?.value || '').toLowerCase();
-  filteredArticles = allArticles.filter(article => {
-    if (!matchesFilter(article)) {
-      return false;
-    }
-    return !searchTerm || getArticleSearchText(article).includes(searchTerm);
-  });
+  filteredArticles = filterArticles(allArticles, currentFilter, currentFilterValue, document.getElementById('searchInput').value);
   sortArticles();
   renderArticles({ keepRendered });
   if (announceResults) {
     announce(filteredArticles.length === 0 ? '找不到符合的貼文' : `找到 ${filteredArticles.length} 篇貼文`);
   }
 }
-function announce(message) {
-  const region = document.getElementById('liveStatus');
-  if (!region) return;
-  clearTimeout(announceTimer);
-  region.textContent = '';
-  announceTimer = setTimeout(() => {
-    region.textContent = message;
-  }, ANNOUNCE_DELAY_MS);
-}
 function announceSelection() {
   announce(selectedArticleIds.size > 0 ? `已選取 ${selectedArticleIds.size} 篇` : '已取消全部選取');
-}
-function isFocusLost() {
-  const active = document.activeElement;
-  return !active || active === document.body || !active.isConnected || active.disabled;
-}
-function getCardFocusSelector(el) {
-  if (el.classList.contains('article-checkbox')) return '.article-checkbox';
-  if (el.dataset.action) return `[data-action="${el.dataset.action}"]`;
-  return el.tagName.toLowerCase();
-}
-function captureCardFocus(container) {
-  const active = document.activeElement;
-  const card = active && container.contains(active) ? active.closest('.article-card') : null;
-  if (!card) return null;
-  const cards = Array.from(container.querySelectorAll('.article-card'));
-  return { id: card.dataset.id, index: cards.indexOf(card), selector: getCardFocusSelector(active) };
-}
-function restoreCardFocus(container, focus) {
-  if (!focus) return;
-  const card = container.querySelector(`.article-card[data-id="${CSS.escape(focus.id)}"]`);
-  const target = card ? card.querySelector(focus.selector) : null;
-  if (target) {
-    target.focus();
-    return;
-  }
-  focusArticleCardAt(focus.index);
-}
-function focusArticleCardAt(index) {
-  const cards = document.querySelectorAll('#articlesContainer .article-card');
-  const card = cards.length > 0 ? cards[Math.min(Math.max(index, 0), cards.length - 1)] : null;
-  const target = card ? card.querySelector('.article-checkbox') : document.getElementById('articleListHeading');
-  if (target) target.focus();
-}
-function focusArticleCard(articleId) {
-  const card = document.querySelector(`#articlesContainer .article-card[data-id="${CSS.escape(articleId)}"]`);
-  const target = card ? card.querySelector('.article-checkbox') : document.getElementById('articleListHeading');
-  if (target) target.focus();
-}
-function focusRestoredArticle(articleId) {
-  if (isFocusLost() || document.activeElement.closest('#toastContainer')) {
-    focusArticleCard(articleId);
-  }
-}
-function matchesFilter(article) {
-  switch (currentFilter) {
-    case 'all':
-      return true;
-    case 'author':
-      if (!currentFilterValue) return true;
-      return (article.author || '').toLowerCase() === currentFilterValue.toLowerCase();
-    case 'tag':
-      if (!currentFilterValue) return true;
-      return (article.tags || []).some(tag =>
-        (tag || '').toLowerCase() === currentFilterValue.toLowerCase()
-      );
-    case 'noContent':
-      return !article.content || !article.content.trim();
-    case 'noTimestamp':
-      if (!article.timestamp) return true;
-      if (!article.timestampTitle) {
-        const timestamp = new Date(article.timestamp).getTime();
-        const savedAt = new Date(article.savedAt).getTime();
-        if (Math.abs(timestamp - savedAt) < 60000) return true;
-      }
-      return false;
-    case 'expired':
-      return isExpiredArticle(article);
-    default:
-      return true;
-  }
 }
 function updateFilterValueOptions() {
   const filterValueContainer = document.getElementById('filterValueContainer');
@@ -367,39 +226,8 @@ function updateFilterValueOptions() {
     filterValueContainer.classList.add('is-hidden');
   }
 }
-function getArticleSortKey(article, field) {
-  const parseDate = (dateStr) => {
-    if (!dateStr) return 0;
-    const parsed = new Date(dateStr).getTime();
-    return isNaN(parsed) ? 0 : parsed;
-  };
-  switch (field) {
-    case 'timestamp':
-      return parseDate(article.timestamp);
-    case 'author':
-      return (article.author || '').toLowerCase();
-    default:
-      return parseDate(article.savedAt);
-  }
-}
 function sortArticles() {
-  const [field, order] = currentSort.split('-');
-  const direction = order === 'asc' ? 1 : -1;
-  const keyed = filteredArticles.map(article => ({ article, key: getArticleSortKey(article, field) }));
-  keyed.sort((a, b) => {
-    const comparison = typeof a.key === 'string' ? sortCollator.compare(a.key, b.key) : a.key - b.key;
-    return direction * comparison;
-  });
-  filteredArticles = keyed.map(entry => entry.article);
-}
-function setArticleListSemantics(container, hasCards) {
-  if (hasCards) {
-    container.setAttribute('role', 'list');
-    container.setAttribute('aria-labelledby', 'articleListHeading');
-  } else {
-    container.removeAttribute('role');
-    container.removeAttribute('aria-labelledby');
-  }
+  filteredArticles = sortArticleList(filteredArticles, currentSort);
 }
 function renderArticles({ keepRendered = false } = {}) {
   const container = document.getElementById('articlesContainer');
@@ -428,7 +256,7 @@ function renderArticles({ keepRendered = false } = {}) {
     if (allArticles.length === 0) {
       const help = document.createElement('p');
       help.className = 'empty-description';
-      help.textContent = '在 Threads 貼文選單點「取得內嵌程式碼」';
+      help.textContent = '在 Threads 貼文下方點「分享」→「內嵌程式碼」';
       empty.appendChild(help);
     }
     container.appendChild(empty);
@@ -479,16 +307,6 @@ function renderMoreArticles() {
   const container = document.getElementById('articlesContainer');
   if (!container) return null;
   return appendArticleCards(container, RENDER_BATCH_SIZE);
-}
-function getArticleLabel(article) {
-  const author = article.author || '未填寫作者';
-  const postedAt = article.timestampTitle || (article.timestamp ? formatTime(article.timestamp) : '');
-  return postedAt ? `${author} 於 ${postedAt}發布的貼文` : `${author} 的貼文`;
-}
-function formatFullTime(isoString) {
-  const date = new Date(isoString);
-  if (!isoString || isNaN(date.getTime())) return '';
-  return date.toLocaleString('zh-TW', { dateStyle: 'long', timeStyle: 'short' });
 }
 function describeTime(label, displayText, isoString) {
   const fullTime = formatFullTime(isoString);
@@ -683,61 +501,14 @@ function clearSelection() {
   announceSelection();
   document.getElementById('selectAllCheckbox').focus();
 }
-function formatTime(isoString) {
-  if (!isoString) return '未知';
-  const date = new Date(isoString);
-  if (isNaN(date.getTime())) return '未知';
-  const now = new Date();
-  const diffMs = now - date;
-  const diffMins = Math.floor(diffMs / 60000);
-  const diffHours = Math.floor(diffMs / 3600000);
-  const diffDays = Math.floor(diffMs / 86400000);
-  if (diffMins < 1) return '剛剛';
-  if (diffMins < 60) return `${diffMins} 分鐘前`;
-  if (diffHours < 24) return `${diffHours} 小時前`;
-  if (diffDays < 7) return `${diffDays} 天前`;
-  return date.toLocaleDateString('zh-TW', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric'
-  });
-}
-async function deleteArticle(articleId) {
+function deleteArticle(articleId) {
   const article = allArticles.find(a => a.id === articleId);
   if (!article) return;
   allArticles = allArticles.filter(a => a.id !== articleId);
-  await removeArticleRecords([article]);
   filteredArticles = filteredArticles.filter(a => a.id !== articleId);
   selectedArticleIds.delete(articleId);
   renderArticles({ keepRendered: true });
-  void playSound('delete');
-  showUndoToast('已刪除 1 篇貼文', async () => {
-    await restoreDeletedArticles([article]);
-    applyFilters({ keepRendered: true });
-    focusRestoredArticle(article.id);
-    showToast('已復原');
-    void playSound('undo');
-  });
-}
-if (typeof window !== 'undefined') {
-  window.copyArticle = async function (articleId) {
-    const article = allArticles.find(a => a.id === articleId);
-    if (!article) return;
-    const textToCopy = `${article.author}\n\n${article.content}\n\n來源: ${article.postLink}`;
-    try {
-      await navigator.clipboard.writeText(textToCopy);
-      showToast('已複製到剪貼簿');
-    } catch (err) {
-      console.error('複製失敗:', err);
-    }
-  };
-}
-function showCopyFeedback(button) {
-  clearTimeout(copyFeedbackTimers.get(button));
-  button.dataset.feedback = 'copied';
-  copyFeedbackTimers.set(button, setTimeout(() => {
-    delete button.dataset.feedback;
-  }, COPY_FEEDBACK_MS));
+  removeAfterUndoWindow([article], '已刪除 1 篇貼文', { restoredMessage: '已復原', keepRendered: true });
 }
 async function copyEmbed(articleId, button) {
   const article = allArticles.find(a => a.id === articleId);
@@ -756,129 +527,40 @@ async function copyEmbed(articleId, button) {
   }
 }
 function getExportTargetArticles() {
-  if (selectedArticleIds.size > 0) {
-    const selectedList = filteredArticles.filter(a => selectedArticleIds.has(a.id));
-    return selectedList.length === selectedArticleIds.size
-      ? selectedList
-      : allArticles.filter(a => selectedArticleIds.has(a.id));
-  }
-  return filteredArticles;
+  return getExportTargets(allArticles, filteredArticles, selectedArticleIds);
 }
-async function exportAllEmbedCodes() {
-  const targetArticles = getExportTargetArticles();
-  if (targetArticles.length === 0) {
-    showToast('沒有內嵌程式碼可以匯出');
+async function importArticles(importedArticles, emptyMessage) {
+  if (importedArticles.length === 0) {
+    showToast(emptyMessage, { type: 'error' });
     return;
   }
-  const articlesWithEmbed = targetArticles.filter(a => a.embedCode);
-  if (articlesWithEmbed.length === 0) {
-    showToast('沒有內嵌程式碼可以匯出');
+  const mode = await showImportModeChoice(importedArticles.length);
+  if (!mode) {
+    showToast('已取消匯入');
     return;
   }
-  const postsArray = articlesWithEmbed.map((article) => {
-    let blockquoteOnly = article.embedCode;
-    let previous;
-    do {
-      previous = blockquoteOnly;
-      blockquoteOnly = blockquoteOnly.replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, '');
-    } while (blockquoteOnly !== previous);
-    blockquoteOnly = blockquoteOnly.trim();
-    const escapedCode = blockquoteOnly
-      .replace(/\\/g, '\\\\')
-      .replace(/'/g, "\\'");
-    return `    '${escapedCode}'`;
-  }).join(',\n');
-  const jsContent = `const posts = [\n${postsArray}\n];`;
-  const blob = new Blob([jsContent], { type: 'text/javascript;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `threads-embed-codes-${new Date().toISOString().split('T')[0]}.js`;
-  link.click();
-  URL.revokeObjectURL(url);
-  const isSelected = selectedArticleIds.size > 0;
-  showToast(`已匯出 ${isSelected ? '已選取的 ' : ''}${articlesWithEmbed.length} 個內嵌程式碼`);
-  void playSound('complete');
-}
-async function exportFeaturedData() {
-  const targetArticles = getExportTargetArticles();
-  if (targetArticles.length === 0) {
-    showToast('沒有資料可以匯出');
-    return;
-  }
-  const exportData = targetArticles.map((article) => {
-    let blockquoteOnly = article.embedCode || '';
-    let previous;
-    do {
-      previous = blockquoteOnly;
-      blockquoteOnly = blockquoteOnly.replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, '');
-    } while (blockquoteOnly !== previous);
-    blockquoteOnly = blockquoteOnly.trim();
-    let author = article.author || '';
-    if (author.startsWith('@')) {
-      author = author.substring(1);
+  if (mode === 'merge') {
+    const newArticles = getNewImportedArticles(allArticles, importedArticles);
+    if (newArticles.length === 0) {
+      showToast('所有項目都已存在，無需匯入');
+      return;
     }
-    return {
-      embedCode: blockquoteOnly,
-      postLink: article.postLink || '',
-      author: author,
-      content: article.content || '',
-      tags: article.tags || [],
-      ...pickEmbeddableFields(article)
-    };
-  });
-  const jsContent = `const posts = ${JSON.stringify(exportData, null, 4)};`;
-  const blob = new Blob([jsContent], { type: 'text/javascript;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `threads-featured-data-${new Date().toISOString().split('T')[0]}.js`;
-  link.click();
-  URL.revokeObjectURL(url);
-  const isSelected = selectedArticleIds.size > 0;
-  showToast(`已匯出 ${isSelected ? '已選取的 ' : ''}${exportData.length} 筆精選格式資料`);
-  void playSound('complete');
-}
-async function exportFullData() {
-  const targetArticles = getExportTargetArticles();
-  if (targetArticles.length === 0) {
-    showToast('沒有資料可以匯出');
-    return;
+    allArticles = sortArticlesBySavedAt([...allArticles, ...newArticles]);
+    try {
+      await saveArticleRecords(newArticles);
+    } catch (err) {
+      const addedKeys = new Set(newArticles.map(getArticleStorageKey));
+      allArticles = allArticles.filter(a => !addedKeys.has(getArticleStorageKey(a)));
+      throw err;
+    }
+    showToast(`已匯入 ${newArticles.length} 筆新資料（跳過 ${importedArticles.length - newArticles.length} 筆重複）`);
+  } else {
+    allArticles = await replaceAllArticleRecords(allArticles, importedArticles);
+    showToast(`已匯入 ${allArticles.length} 筆資料（取代原有資料）`);
   }
-  const exportData = targetArticles.map((article) => {
-    let blockquoteOnly = article.embedCode || '';
-    let previous;
-    do {
-      previous = blockquoteOnly;
-      blockquoteOnly = blockquoteOnly.replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, '');
-    } while (blockquoteOnly !== previous);
-    blockquoteOnly = blockquoteOnly.trim();
-    return {
-      embedCode: blockquoteOnly,
-      postLink: article.postLink || '',
-      author: article.author || '',
-      content: article.content || '',
-      timestamp: article.timestamp || '',
-      timestampTitle: article.timestampTitle || '',
-      savedAt: article.savedAt || '',
-      tags: article.tags || [],
-      status: article.status || '',
-      expiredAt: article.expiredAt || '',
-      expiredReason: article.expiredReason || '',
-      expiredCheckedAt: article.expiredCheckedAt || '',
-      ...pickEmbeddableFields(article)
-    };
-  });
-  const jsContent = `const posts = ${JSON.stringify(exportData, null, 4)};`;
-  const blob = new Blob([jsContent], { type: 'text/javascript;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `threads-full-data-${new Date().toISOString().split('T')[0]}.js`;
-  link.click();
-  URL.revokeObjectURL(url);
-  const isSelected = selectedArticleIds.size > 0;
-  showToast(`已匯出 ${isSelected ? '已選取的 ' : ''}${exportData.length} 筆完整資料`);
+  pruneSelection();
+  updateFilterValueOptions();
+  applyFilters();
   void playSound('complete');
 }
 async function handleImportFile(event) {
@@ -886,126 +568,11 @@ async function handleImportFile(event) {
   if (!file) return;
   event.target.value = '';
   try {
-    const content = await file.text();
-    let importedArticles = [];
-    if (file.name.endsWith('.json')) {
-      const jsonData = JSON.parse(content);
-      if (Array.isArray(jsonData)) {
-        importedArticles = jsonData;
-      } else if (jsonData.savedArticles && Array.isArray(jsonData.savedArticles)) {
-        importedArticles = jsonData.savedArticles;
-      } else {
-        throw new Error('無效的 JSON 格式');
-      }
-    } else {
-      importedArticles = parseJsEmbedFile(content);
-    }
-    if (importedArticles.length === 0) {
-      showToast('檔案中沒有可匯入的資料', { type: 'error' });
-      return;
-    }
-    const mode = await showImportModeChoice(importedArticles.length);
-    if (!mode) {
-      showToast('已取消匯入');
-      return;
-    }
-    if (mode === 'merge') {
-      const existingKeys = new Set(allArticles.map(getArticleStorageKey));
-      const newArticles = Object.values(toArticleRecords(importedArticles)).filter(a => !existingKeys.has(getArticleStorageKey(a)));
-      if (newArticles.length === 0) {
-        showToast('所有項目都已存在，無需匯入');
-        return;
-      }
-      await saveArticleRecords(newArticles);
-      allArticles = sortArticlesBySavedAt([...allArticles, ...newArticles]);
-      showToast(`已匯入 ${newArticles.length} 筆新資料（跳過 ${importedArticles.length - newArticles.length} 筆重複）`);
-    } else {
-      allArticles = await replaceAllArticleRecords(allArticles, importedArticles);
-      showToast(`已匯入 ${allArticles.length} 筆資料（取代原有資料）`);
-    }
-    filteredArticles = [...allArticles];
-    renderArticles();
-    void playSound('complete');
+    await importArticles(await readImportFile(file), '檔案中沒有可匯入的資料');
   } catch (err) {
     console.error('[Popup] 匯入失敗:', err);
     showToast('匯入失敗：' + (err.message || '檔案格式錯誤'), { type: 'error' });
-  } finally {
-    try {
-      const target = event && event.target;
-      if (target && target.id === 'importFileInput') {
-        target.value = '';
-      }
-    } catch (e) { }
   }
-}
-function parseJsEmbedFile(content) {
-  const articles = [];
-  const jsonArrayMatch = content.match(/(?:const\s+)?posts\s*=\s*(\[[\s\S]*\])/);
-  if (jsonArrayMatch) {
-    try {
-      const jsonData = JSON.parse(jsonArrayMatch[1].trim());
-      if (Array.isArray(jsonData) && jsonData.length > 0) {
-        if (jsonData[0].timestamp !== undefined || jsonData[0].postLink !== undefined) {
-          return jsonData.map(item => {
-            let fullEmbedCode = item.embedCode || '';
-            if (fullEmbedCode && !fullEmbedCode.includes('<script')) {
-              fullEmbedCode = fullEmbedCode + '\n<script async src="https://www.threads.com/embed.js"></script>';
-            }
-            return {
-              id: item.id || `imported_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-              content: item.content || '',
-              author: item.author || '',
-              postLink: item.postLink || '',
-              embedCode: fullEmbedCode,
-              timestamp: item.timestamp || '',
-              timestampTitle: item.timestampTitle || '',
-              tags: item.tags || [],
-              savedAt: item.savedAt || new Date().toISOString(),
-              status: item.status || '',
-              expiredAt: item.expiredAt || '',
-              expiredReason: item.expiredReason || '',
-              expiredCheckedAt: item.expiredCheckedAt || '',
-              ...pickEmbeddableFields(item),
-              importedFrom: 'full-data-file'
-            };
-          });
-        }
-      }
-    } catch (e) {
-      console.log('[Popup] 不是 JSON 格式，嘗試解析簡易格式', e);
-    }
-  }
-  const arrayMatch = content.match(/(?:const\s+)?posts\s*=\s*\[([\s\S]*?)\];/);
-  if (arrayMatch) {
-    const arrayContent = arrayMatch[1];
-    const embedCodeRegex = /'((?:[^'\\]|\\.)*)'/g;
-    let match;
-    while ((match = embedCodeRegex.exec(arrayContent)) !== null) {
-      let embedCode = match[1];
-      embedCode = embedCode
-        .replace(/\\'/g, "'")
-        .replace(/\\\\/g, '\\');
-      const linkMatch = embedCode.match(/data-text-post-permalink="([^"]+)"/);
-      const postLink = linkMatch ? linkMatch[1] : '';
-      if (postLink) {
-        const usernameMatch = postLink.match(/threads\.(?:com)\/@([^\/]+)/);
-        const username = usernameMatch ? `@${usernameMatch[1]}` : '匯入的貼文';
-        const fullEmbedCode = embedCode + '\n<script async src="https://www.threads.com/embed.js"></script>';
-        articles.push({
-          id: `imported_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-          content: '',
-          author: username,
-          postLink: postLink,
-          embedCode: fullEmbedCode,
-          timestamp: new Date().toISOString(),
-          tags: [],
-          savedAt: new Date().toISOString(),
-          importedFrom: 'js-embed-file'
-        });
-      }
-    }
-  }
-  return articles;
 }
 async function clearAllArticles() {
   if (allArticles.length === 0) {
@@ -1014,164 +581,16 @@ async function clearAllArticles() {
   }
   const confirmed = await showConfirm(
     '清除全部資料',
-    `這會刪除已儲存的全部 ${allArticles.length} 篇貼文。清除後可在短時間內使用「復原」還原，但建議先從「更多」選單匯出「完整備份」。`,
+    `這會刪除已儲存的全部 ${allArticles.length} 篇貼文。「復原」提示消失後才會真的刪除，提示消失前關閉視窗則不會刪除。建議先從「更多」選單匯出「完整備份」。`,
     { confirmText: '清除全部' }
   );
   if (!confirmed) return;
   const snapshot = [...allArticles];
-  await removeArticleRecords(snapshot);
   allArticles = [];
   filteredArticles = [];
   selectedArticleIds.clear();
   renderArticles();
-  void playSound('delete');
-  showUndoToast(`已清除 ${snapshot.length} 篇貼文`, async () => {
-    await restoreDeletedArticles(snapshot);
-    applyFilters();
-    focusRestoredArticle(snapshot[0].id);
-    showToast('已復原全部貼文');
-    void playSound('undo');
-  });
-}
-function getToastDuration(message, isError) {
-  const baseDuration = isError ? TOAST_ERROR_DURATION_MS : TOAST_DURATION_MS;
-  return Math.max(baseDuration, String(message).length * TOAST_MS_PER_CHAR);
-}
-function fadeOutToast(toast) {
-  toast.classList.add('fade-out');
-  toast.addEventListener('animationend', (e) => {
-    if (e.target === toast) toast.remove();
-  });
-}
-function appendStreamedText(target, text) {
-  const spoken = document.createElement('span');
-  spoken.className = 'sr-only';
-  spoken.textContent = text;
-  const visual = document.createElement('span');
-  visual.setAttribute('aria-hidden', 'true');
-  let index = 0;
-  for (const { segment } of textSegmenter.segment(text)) {
-    const char = document.createElement('span');
-    char.className = 'stream-char';
-    char.style.setProperty('--char-index', index++);
-    char.textContent = segment;
-    visual.appendChild(char);
-  }
-  target.append(spoken, visual);
-}
-function startToastTimer(toast, duration, onExpire) {
-  let remaining = duration;
-  let startedAt = 0;
-  let timer = null;
-  let stopped = false;
-  const isHeld = () => toast.matches(':hover') || toast.contains(document.activeElement);
-  const resume = () => {
-    if (stopped || timer || isHeld()) return;
-    startedAt = Date.now();
-    timer = setTimeout(() => {
-      timer = null;
-      stopped = true;
-      onExpire();
-    }, remaining);
-  };
-  const pause = () => {
-    if (!timer) return;
-    clearTimeout(timer);
-    timer = null;
-    remaining = Math.max(0, remaining - (Date.now() - startedAt));
-  };
-  toast.addEventListener('mouseenter', pause);
-  toast.addEventListener('focusin', pause);
-  toast.addEventListener('mouseleave', resume);
-  toast.addEventListener('focusout', () => setTimeout(resume));
-  resume();
-  return {
-    stop() {
-      stopped = true;
-      clearTimeout(timer);
-      timer = null;
-    }
-  };
-}
-function showToast(message, options = {}) {
-  const container = document.getElementById('toastContainer');
-  if (!container) return;
-  const isError = options.type === 'error';
-  const toast = document.createElement('div');
-  toast.className = isError ? 'toast toast-error' : 'toast';
-  appendStreamedText(toast, String(message));
-  container.appendChild(toast);
-  const duration = options.duration || getToastDuration(message, isError);
-  startToastTimer(toast, duration, () => fadeOutToast(toast));
-  if (isError) void playSound('error');
-}
-function showUndoToast(message, onUndo, duration = UNDO_TOAST_DURATION_MS) {
-  const container = document.getElementById('toastContainer');
-  if (!container) return;
-  container.querySelectorAll('.toast-undo').forEach(el => el.remove());
-  const toast = document.createElement('div');
-  toast.className = 'toast toast-undo';
-  const text = document.createElement('span');
-  appendStreamedText(text, message);
-  const undoBtn = document.createElement('button');
-  undoBtn.className = 'toast-undo-btn';
-  undoBtn.type = 'button';
-  undoBtn.textContent = '復原';
-  let settled = false;
-  let toastTimer = null;
-  const dismiss = () => {
-    if (settled) return;
-    settled = true;
-    toastTimer.stop();
-    fadeOutToast(toast);
-  };
-  undoBtn.addEventListener('click', async () => {
-    if (settled) return;
-    dismiss();
-    await onUndo();
-  });
-  toast.appendChild(text);
-  toast.appendChild(undoBtn);
-  container.appendChild(toast);
-  toastTimer = startToastTimer(toast, duration, dismiss);
-}
-const FOCUSABLE_SELECTOR = [
-  'a[href]',
-  'button:not([disabled])',
-  'input:not([disabled])',
-  'select:not([disabled])',
-  'textarea:not([disabled])',
-  '[tabindex]:not([tabindex="-1"])'
-].join(', ');
-let activeModal = null;
-let modalReturnFocus = null;
-let modalDismiss = null;
-function getFocusableElements(modal) {
-  return Array.from(modal.querySelectorAll(FOCUSABLE_SELECTOR))
-    .filter(el => el.offsetParent !== null || el === document.activeElement);
-}
-function handleModalKeydown(e) {
-  if (!activeModal) return;
-  if (e.key === 'Escape') {
-    e.preventDefault();
-    if (modalDismiss) modalDismiss();
-    return;
-  }
-  if (e.key !== 'Tab') return;
-  const focusable = getFocusableElements(activeModal);
-  if (focusable.length === 0) {
-    e.preventDefault();
-    return;
-  }
-  const first = focusable[0];
-  const last = focusable[focusable.length - 1];
-  if (e.shiftKey && document.activeElement === first) {
-    e.preventDefault();
-    last.focus();
-  } else if (!e.shiftKey && document.activeElement === last) {
-    e.preventDefault();
-    first.focus();
-  }
+  removeAfterUndoWindow(snapshot, `已清除 ${snapshot.length} 篇貼文`, { restoredMessage: '已復原全部貼文', keepRendered: false });
 }
 function openModal(modalId, { initialFocusId, onDismiss } = {}) {
   const modal = document.getElementById(modalId);

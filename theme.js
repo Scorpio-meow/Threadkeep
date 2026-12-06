@@ -1,5 +1,6 @@
 const THEME_CACHE_KEY = 'threadsSaverTheme';
 const THEME_CHOICES = ['light', 'dark'];
+const WEB_FONT_STYLESHEET_URL = 'https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400..800&family=Noto+Serif+TC:wght@400..800&family=Geist:wght@100..900&family=Geist+Mono:wght@100..900&family=Noto+Sans+TC:wght@100..900&display=swap';
 function applyThemePreference(preference) {
   const root = document.documentElement;
   const isExplicit = THEME_CHOICES.includes(preference);
@@ -32,10 +33,16 @@ async function setupThemePreference(select) {
   syncSelect();
   if (select) {
     select.addEventListener('change', async () => {
-      if (THEME_CHOICES.includes(select.value)) {
-        await chrome.storage.local.set({ [THEME_PREFERENCE_KEY]: select.value });
-      } else {
-        await chrome.storage.local.remove(THEME_PREFERENCE_KEY);
+      try {
+        if (THEME_CHOICES.includes(select.value)) {
+          await chrome.storage.local.set({ [THEME_PREFERENCE_KEY]: select.value });
+        } else {
+          await chrome.storage.local.remove(THEME_PREFERENCE_KEY);
+        }
+      } catch (err) {
+        console.error('[Threadkeep] 無法儲存外觀設定:', err);
+        syncSelect();
+        showToast('無法儲存外觀設定：' + err.message, { type: 'error' });
       }
     });
   }
@@ -46,3 +53,10 @@ async function setupThemePreference(select) {
   });
 }
 applyThemePreference(readCachedThemePreference());
+function loadWebFonts() {
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = WEB_FONT_STYLESHEET_URL;
+  document.head.append(link);
+}
+requestAnimationFrame(() => setTimeout(loadWebFonts));
