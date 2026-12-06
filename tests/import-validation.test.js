@@ -26,7 +26,7 @@ test('keeps the full official Threads embed code, with or without the script tag
   const official = buildThreadsEmbedCode(postLink);
   assert.match(official, /<svg/);
   assert.match(official, /<script/);
-  const withoutScript = official.replace(/<script\b[\s\S]*?<\/script>/, '').trim();
+  const withoutScript = official.slice(0, official.indexOf('<script')).trim();
   const articles = await readImportFile(jsonFile([{ id: 'a', postLink, embedCode: official }, { id: 'b', postLink, embedCode: withoutScript }]));
   assert.deepEqual([...articles].map(article => article.embedCode), [official, official]);
 });
