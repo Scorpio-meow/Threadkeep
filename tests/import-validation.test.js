@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const context = vm.createContext({ URL, Intl, console });
-for (const file of ['article-store.js', 'article-list.js']) {
+for (const file of ['src/shared/article-store.js', 'src/shared/article-list.js']) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), context, { filename: file });
 }
 const buildThreadsEmbedCode = vm.runInContext('buildThreadsEmbedCode', context);

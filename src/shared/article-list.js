@@ -133,12 +133,13 @@ function getExportTargets(allArticles, filteredArticles, selectedIds) {
   }
   return filteredArticles;
 }
-function downloadExportFile(content, baseName) {
-  const blob = new Blob([content], { type: 'text/javascript;charset=utf-8' });
+const EXPORT_MIME_TYPES = { js: 'text/javascript', json: 'application/json', md: 'text/markdown', csv: 'text/csv' };
+function downloadExportFile(content, baseName, extension = 'js') {
+  const blob = new Blob([content], { type: `${EXPORT_MIME_TYPES[extension]};charset=utf-8` });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `${baseName}-${new Date().toISOString().split('T')[0]}.js`;
+  link.download = `${baseName}-${formatExportTime(new Date()).slice(0, 10)}.${extension}`;
   link.click();
   URL.revokeObjectURL(url);
 }
@@ -175,12 +176,8 @@ function exportFeaturedData(targetArticles, isSelection) {
   showToast(`已匯出 ${isSelection ? '已選取的 ' : ''}${exportData.length} 筆精選格式資料`);
   void playSound('complete');
 }
-function exportFullData(targetArticles, isSelection) {
-  if (targetArticles.length === 0) {
-    showToast('沒有資料可以匯出');
-    return;
-  }
-  const exportData = targetArticles.map((article) => ({
+function getFullExportData(articles) {
+  return articles.map((article) => ({
     embedCode: stripScriptTags(article.embedCode || ''),
     postLink: article.postLink || '',
     author: article.author || '',
@@ -195,9 +192,78 @@ function exportFullData(targetArticles, isSelection) {
     expiredCheckedAt: article.expiredCheckedAt || '',
     ...pickEmbeddableFields(article)
   }));
-  downloadExportFile(`const posts = ${JSON.stringify(exportData, null, 4)};`, 'threads-full-data');
-  showToast(`已匯出 ${isSelection ? '已選取的 ' : ''}${exportData.length} 筆完整資料`);
+}
+function exportPosts(targetArticles, isSelection, { build, baseName, extension, label }) {
+  if (targetArticles.length === 0) {
+    showToast('沒有資料可以匯出');
+    return;
+  }
+  downloadExportFile(build(targetArticles), baseName, extension);
+  showToast(`已匯出 ${isSelection ? '已選取的 ' : ''}${targetArticles.length} 筆${label}`);
   void playSound('complete');
+}
+function exportFullData(targetArticles, isSelection) {
+  exportPosts(targetArticles, isSelection, {
+    build: articles => `const posts = ${JSON.stringify(getFullExportData(articles), null, 4)};`,
+    baseName: 'threads-full-data',
+    extension: 'js',
+    label: '完整資料'
+  });
+}
+function exportJson(targetArticles, isSelection) {
+  exportPosts(targetArticles, isSelection, {
+    build: articles => JSON.stringify(getFullExportData(articles), null, 4),
+    baseName: 'threads-full-data',
+    extension: 'json',
+    label: ' JSON 資料'
+  });
+}
+function exportMarkdown(targetArticles, isSelection) {
+  exportPosts(targetArticles, isSelection, { build: buildMarkdown, baseName: 'threads-posts', extension: 'md', label: ' Markdown 筆記' });
+}
+function exportCsv(targetArticles, isSelection) {
+  exportPosts(targetArticles, isSelection, { build: buildCsv, baseName: 'threads-posts', extension: 'csv', label: ' CSV 資料' });
+}
+function formatExportTime(value) {
+  const date = new Date(value || '');
+  return isNaN(date.getTime()) ? '' : date.toLocaleString('sv-SE');
+}
+function escapeMarkdown(text) {
+  return text
+    .replace(/https?:\/\/[^\s<>]+|[\\`*_[\]<>]/g, match => (match.length > 1 ? match : `\\${match}`))
+    .replace(/^(\s*)(#{1,6}\s|[-=]+\s*$)/gm, '$1\\$2')
+    .replace(/([^\n])\n(?=[^\n])/g, '$1  \n');
+}
+function buildMarkdown(articles) {
+  const posts = articles.map((article) => {
+    const heading = [article.author || '未知作者', formatExportTime(article.timestamp).slice(0, 16)].filter(Boolean).join(' · ');
+    const link = sanitizeUrl(article.postLink);
+    return [
+      `## ${escapeMarkdown(heading)}`,
+      escapeMarkdown(article.content || '（無內文）'),
+      (article.tags || []).map(tag => `#${escapeMarkdown(tag.replace(/\s+/g, '_'))}`).join(' '),
+      link === '#' ? '' : `[在 Threads 查看](<${link}>)`
+    ].filter(Boolean).join('\n\n');
+  });
+  return `# Threads 收藏\n\n${posts.join('\n\n---\n\n')}\n`;
+}
+function escapeCsvCell(value) {
+  const text = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+function buildCsv(articles) {
+  const rows = articles.map(article => [
+    (article.author || '').replace(/^@/, ''),
+    article.content || '',
+    formatExportTime(article.timestamp),
+    formatExportTime(article.savedAt),
+    (article.tags || []).join('、'),
+    isExpiredArticle(article) ? '已失效' : '正常',
+    article.postLink || ''
+  ]);
+  return `\uFEFF${[['作者', '內文', '發文時間', '儲存時間', '標籤', '狀態', '貼文網址'], ...rows]
+    .map(row => row.map(escapeCsvCell).join(','))
+    .join('\r\n')}\r\n`;
 }
 function createImportId() {
   return `imported_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
@@ -283,7 +349,7 @@ function validateImportedArticles(items) {
   return items.map(normalizeImportedArticle);
 }
 function normalizeImportedArticle(item) {
-  const article = Object.fromEntries(Object.entries(item).filter(([, value]) => value != null));
+  const article = Object.fromEntries(Object.entries(item).filter(([key, value]) => key !== 'media' && value != null));
   return {
     content: '',
     author: '',
@@ -296,13 +362,18 @@ function normalizeImportedArticle(item) {
     id: article.id === undefined || article.id === '' ? createImportId() : String(article.id)
   };
 }
-async function readImportFile(file) {
-  const content = await file.text();
-  if (!file.name.endsWith('.json')) return parseJsEmbedFile(content);
+function parseJsonBackup(content) {
   const jsonData = JSON.parse(content);
   if (Array.isArray(jsonData)) return validateImportedArticles(jsonData);
   if (jsonData && Array.isArray(jsonData.savedArticles)) return validateImportedArticles(jsonData.savedArticles);
   throw new Error('無效的 JSON 格式');
+}
+function parsePastedText(text) {
+  return /^\s*[[{]/.test(text) ? parseJsonBackup(text) : parseJsEmbedFile(text);
+}
+async function readImportFile(file) {
+  const content = await file.text();
+  return file.name.endsWith('.json') ? parseJsonBackup(content) : parseJsEmbedFile(content);
 }
 function getNewImportedArticles(currentArticles, importedArticles) {
   const existingKeys = new Set(currentArticles.map(getArticleStorageKey));

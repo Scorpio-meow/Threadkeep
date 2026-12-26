@@ -5,6 +5,7 @@ const THEME_PREFERENCE_KEY = 'themePreference';
 const SOUND_EFFECTS_KEY = 'soundEffects';
 const BACKGROUND_MUSIC_KEY = 'backgroundMusic';
 const EMBED_CHECK_TIMEOUT_MS = 10000;
+const SAVE_MEDIA_MESSAGE = 'save-media';
 const EMBED_THEME = 'auto';
 function applyEmbedTheme(embedCode) {
   return embedCode.replace(/<blockquote\b([^>]*)>/i, (_, attrs) => `<blockquote data-theme="${EMBED_THEME}"${attrs.replace(/\sdata-theme=(["'])[^"']*\1/i, '')}>`);

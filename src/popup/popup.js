@@ -59,7 +59,11 @@ function removeAfterUndoWindow(removed, message, { restoredMessage, keepRendered
       showToast(restoredMessage);
       void playSound('undo');
     },
-    onExpire: () => removeArticleRecords(getMissingFromList())
+    onExpire: async () => {
+      const missing = getMissingFromList();
+      await removeArticleRecords(missing);
+      await discardOrphanMedia(missing.map(getArticleStorageKey));
+    }
   });
 }
 function setupStorageSync() {
@@ -106,7 +110,7 @@ function setupEventListeners() {
   const openDashboardBtn = document.getElementById('openDashboardBtn');
   if (openDashboardBtn) {
     openDashboardBtn.addEventListener('click', () => {
-      chrome.tabs.create({ url: 'dashboard.html' });
+      chrome.tabs.create({ url: '/src/dashboard/dashboard.html' });
     });
   }
   document.getElementById('searchInput').addEventListener('input', () => {
@@ -140,6 +144,15 @@ function setupEventListeners() {
   document.getElementById('exportFullBtn').addEventListener('click', () => {
     exportFullData(getExportTargetArticles(), selectedArticleIds.size > 0);
   });
+  document.getElementById('exportJsonBtn').addEventListener('click', () => {
+    exportJson(getExportTargetArticles(), selectedArticleIds.size > 0);
+  });
+  document.getElementById('exportMarkdownBtn').addEventListener('click', () => {
+    exportMarkdown(getExportTargetArticles(), selectedArticleIds.size > 0);
+  });
+  document.getElementById('exportCsvBtn').addEventListener('click', () => {
+    exportCsv(getExportTargetArticles(), selectedArticleIds.size > 0);
+  });
   document.getElementById('importBtn').addEventListener('click', async () => {
     const source = await showImportSourceChoice();
     if (source === 'file') {
@@ -151,7 +164,7 @@ function setupEventListeners() {
     const text = await showImportPasteDialog();
     if (!text) return;
     try {
-      await importArticles(parseJsEmbedFile(text), '未辨識到任何匯入項目');
+      await importArticles(parsePastedText(text), '未辨識到任何匯入項目');
     } catch (err) {
       console.error('[Popup] paste import error', err);
       showToast('貼上匯入失敗: ' + (err.message || '未知錯誤'), { type: 'error' });
@@ -244,7 +257,7 @@ function renderArticles({ keepRendered = false } = {}) {
     empty.className = 'empty-state';
     const mascot = document.createElement('img');
     mascot.className = 'empty-mascot';
-    mascot.src = 'images/mascot-320.webp';
+    mascot.src = '/images/mascot-320.webp';
     mascot.alt = '';
     mascot.width = 320;
     mascot.height = 334;
@@ -256,7 +269,7 @@ function renderArticles({ keepRendered = false } = {}) {
     if (allArticles.length === 0) {
       const help = document.createElement('p');
       help.className = 'empty-description';
-      help.textContent = '在 Threads 貼文下方點「分享」→「內嵌程式碼」';
+      help.textContent = '在 Threads 貼文下方，點書籤旁的收納盒按鈕';
       empty.appendChild(help);
     }
     container.appendChild(empty);
@@ -555,7 +568,9 @@ async function importArticles(importedArticles, emptyMessage) {
     }
     showToast(`已匯入 ${newArticles.length} 筆新資料（跳過 ${importedArticles.length - newArticles.length} 筆重複）`);
   } else {
+    const previousKeys = allArticles.map(getArticleStorageKey);
     allArticles = await replaceAllArticleRecords(allArticles, importedArticles);
+    void discardOrphanMedia(previousKeys);
     showToast(`已匯入 ${allArticles.length} 筆資料（取代原有資料）`);
   }
   pruneSelection();
@@ -581,7 +596,7 @@ async function clearAllArticles() {
   }
   const confirmed = await showConfirm(
     '清除全部資料',
-    `這會刪除已儲存的全部 ${allArticles.length} 篇貼文。「復原」提示消失後才會真的刪除，提示消失前關閉視窗則不會刪除。建議先從「更多」選單匯出「完整備份」。`,
+    `這會刪除已儲存的全部 ${allArticles.length} 篇貼文。「復原」提示消失後才會真的刪除，提示消失前關閉視窗則不會刪除。圖片和影片也會一起刪除。建議先從「更多」選單匯出「完整備份」；圖片和影片要到控制面板匯出。`,
     { confirmText: '清除全部' }
   );
   if (!confirmed) return;

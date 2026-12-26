@@ -41,6 +41,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
   setupBackgroundMusic();
   setupMenus();
+  setupMediaUsage();
   setupAmbientLight();
   renderGreeting();
   await loadArticles();
@@ -245,6 +246,18 @@ function setupEventListeners() {
   document.getElementById('exportFullBtn').addEventListener('click', () => {
     exportFullData(getExportTargetArticles(), selectedArticleIds.size > 0);
   });
+  document.getElementById('exportJsonBtn').addEventListener('click', () => {
+    exportJson(getExportTargetArticles(), selectedArticleIds.size > 0);
+  });
+  document.getElementById('exportMarkdownBtn').addEventListener('click', () => {
+    exportMarkdown(getExportTargetArticles(), selectedArticleIds.size > 0);
+  });
+  document.getElementById('exportCsvBtn').addEventListener('click', () => {
+    exportCsv(getExportTargetArticles(), selectedArticleIds.size > 0);
+  });
+  document.getElementById('exportMediaBtn').addEventListener('click', () => {
+    void exportMediaFolder([...getExportTargetArticles()]);
+  });
   document.getElementById('importBtn').addEventListener('click', () => {
     document.getElementById('importFileInput').click();
   });
@@ -433,9 +446,9 @@ function renderArticles({ keepRendered = false } = {}) {
     const empty = document.createElement('div');
     empty.className = 'empty-state';
     empty.innerHTML = `
-      <img class="empty-mascot" src="images/mascot-320.webp" alt="" width="320" height="334">
+      <img class="empty-mascot" src="/images/mascot-320.webp" alt="" width="320" height="334">
       <p class="empty-title">${allArticles.length === 0 ? '尚未儲存任何貼文' : '找不到符合的貼文'}</p>
-      <p class="empty-description">${allArticles.length === 0 ? '在 Threads 貼文下方點「分享」→「內嵌程式碼」，就會自動存到這裡。' : '換個分類或搜尋關鍵字試試。'}</p>
+      <p class="empty-description">${allArticles.length === 0 ? '在 Threads 貼文下方，點書籤旁的收納盒按鈕，就會存到這裡。' : '換個分類或搜尋關鍵字試試。'}</p>
     `;
     container.appendChild(empty);
     updateSelectionUI();
@@ -786,6 +799,12 @@ async function copyTextToClipboard(text, successMessage, button) {
     showToast('複製失敗，瀏覽器權限受限', { type: 'error' });
   }
 }
+function showDeletedToast(message, deletedArticles, restoredMessage) {
+  showUndoToast(message, {
+    onUndo: () => restoreArticles(deletedArticles, restoredMessage),
+    onExpire: () => discardOrphanMedia(deletedArticles.map(getArticleStorageKey))
+  });
+}
 async function restoreArticles(deletedArticles, message) {
   const presentKeys = new Set(allArticles.map(getArticleStorageKey));
   const restorable = Object.values(toArticleRecords(deletedArticles.filter(a => !presentKeys.has(getArticleStorageKey(a)))));
@@ -869,7 +888,7 @@ async function deleteArticle(articleId) {
   applyFilters({ keepRendered: true });
   calculateStatistics();
   void playSound('delete');
-  showUndoToast('已刪除 1 篇貼文', { onUndo: () => restoreArticles(deleted, '已復原貼文') });
+  showDeletedToast('已刪除 1 篇貼文', deleted, '已復原貼文');
 }
 async function batchDeleteArticles() {
   if (selectedArticleIds.size === 0) return;
@@ -890,7 +909,7 @@ async function batchDeleteArticles() {
   calculateStatistics();
   if (isFocusLost()) focusArticleCardAt(firstDeletedIndex);
   void playSound('delete');
-  showUndoToast(`已批次刪除 ${count} 篇貼文`, { onUndo: () => restoreArticles(deleted, `已復原 ${count} 篇貼文`) });
+  showDeletedToast(`已批次刪除 ${count} 篇貼文`, deleted, `已復原 ${count} 篇貼文`);
 }
 async function clearAllArticles() {
   if (allArticles.length === 0) {
@@ -899,7 +918,7 @@ async function clearAllArticles() {
   }
   const confirmed = await showConfirm(
     '清除全部資料',
-    `您確定要清除目前儲存的所有 ${allArticles.length} 篇資料嗎？清除後可在短時間內使用「復原」還原，但建議先匯出完整備份。`,
+    `您確定要清除目前儲存的所有 ${allArticles.length} 篇資料嗎？圖片和影片也會一起刪除。清除後可在短時間內使用「復原」還原，但建議先匯出「完整備份」，或用「含圖片和影片」存成資料夾。`,
     { confirmText: '清除全部' }
   );
   if (!confirmed) return;
@@ -912,7 +931,7 @@ async function clearAllArticles() {
   applyFilters();
   calculateStatistics();
   void playSound('delete');
-  showUndoToast(`已清除 ${snapshot.length} 篇貼文`, { onUndo: () => restoreArticles(snapshot, '已復原全部貼文') });
+  showDeletedToast(`已清除 ${snapshot.length} 篇貼文`, snapshot, '已復原全部貼文');
 }
 async function updateAllTimestamps() {
   const updateBtn = document.getElementById('updateTimestampsBtn');
@@ -943,7 +962,7 @@ async function updateAllTimestamps() {
   const isBatch = selectedArticleIds.size > 0;
   const confirmed = await showConfirm(
     '更新貼文資料',
-    `確定要更新${isBatch ? '已選取的' : '全部'} ${articlesNeedingUpdate.length} 篇貼文的精確發文時間和內文嗎？\n\n系統將重用單一背景分頁依序快速抓取 Threads 貼文，可能需要一些時間。抓取完畢後分頁將自動關閉。`,
+    `確定要更新${isBatch ? '已選取的' : '全部'} ${articlesNeedingUpdate.length} 篇貼文的精確發文時間和內文，並補抓還沒存下的圖片和影片嗎？\n\n系統將重用單一背景分頁依序快速抓取 Threads 貼文，可能需要一些時間。抓取完畢後分頁將自動關閉。`,
     { confirmText: '開始更新', danger: false }
   );
   if (!confirmed) return;
@@ -964,6 +983,7 @@ async function updateAllTimestamps() {
   activeProgressToast = createProgressToast(`正在背景更新資料... (0/${articlesNeedingUpdate.length})`);
   let successCount = 0;
   let failCount = 0;
+  let mediaFailCount = 0;
   let currentIndex = 0;
   let workerTab = null;
   async function getOrCreateWorkerTab() {
@@ -1060,6 +1080,7 @@ async function updateAllTimestamps() {
           } else {
             applyActivePostInfo(article, postInfo);
             successCount++;
+            if (!await backfillPostMedia(tabId, article.postLink)) mediaFailCount++;
           }
         } else {
           await closeWorkerTab();
@@ -1096,15 +1117,16 @@ async function updateAllTimestamps() {
     calculateStatistics();
     applyFilters({ keepRendered: true });
     if (!persistFailed && !wasCancelled) void playSound('complete');
+    const mediaNote = mediaFailCount > 0 ? `，${mediaFailCount} 篇的圖片或影片沒有抓完整` : '';
     if (currentIndex < articlesNeedingUpdate.length && wasCancelled) {
-      const msg = `更新已中途停止！已處理: ${currentIndex}/${articlesNeedingUpdate.length} (成功: ${successCount}, 失敗/失效: ${failCount})`;
+      const msg = `更新已中途停止！已處理: ${currentIndex}/${articlesNeedingUpdate.length} (成功: ${successCount}, 失敗/失效: ${failCount})${mediaNote}`;
       if (activeProgressToast) {
         activeProgressToast.finish(msg);
       } else {
         showToast(msg);
       }
     } else {
-      const msg = `資料更新完成！成功: ${successCount}, 失敗/失效: ${failCount}`;
+      const msg = `資料更新完成！成功: ${successCount}, 失敗/失效: ${failCount}${mediaNote}`;
       if (activeProgressToast) {
         activeProgressToast.finish(msg);
       } else {
@@ -1126,6 +1148,16 @@ async function fetchPostInfoWithReusableTab(tabId, postLink) {
     return await Promise.race([fetchPostInfoFromTab(tabId, postLink), timeout]);
   } finally {
     clearTimeout(timeoutId);
+  }
+}
+async function backfillPostMedia(tabId, postLink) {
+  try {
+    const { failed, error } = await chrome.runtime.sendMessage({ type: SAVE_MEDIA_MESSAGE, tabId, postLink, onlyMissing: true });
+    if (error) throw new Error(error);
+    return failed === 0;
+  } catch (err) {
+    console.warn('[Dashboard] 補抓圖片和影片失敗:', postLink, err);
+    return false;
   }
 }
 async function checkEmbeddableInTab(tabId, postLink) {
@@ -1390,7 +1422,9 @@ async function handleImportFile(event) {
       await addArticlesBeforeSaving(newArticles);
       showToast(`已匯入 ${newArticles.length} 筆新資料（跳過 ${importedArticles.length - newArticles.length} 筆重複）`);
     } else if (mode === 'overwrite') {
+      const previousKeys = allArticles.map(getArticleStorageKey);
       allArticles = await replaceAllArticleRecords(allArticles, importedArticles);
+      void discardOrphanMedia(previousKeys);
       showToast(`已匯入 ${allArticles.length} 筆資料（取代原有資料）`);
     }
     applyFilters();
@@ -1443,7 +1477,7 @@ function setupPreviewModalListeners() {
       }
       if (data && data.type === 'THREADS_EMBED_ERROR') {
         clearTimeout(previewLoadTimer);
-        setPreviewState('error', 'Threads 不提供這篇貼文的內嵌卡片，可能是貼文已刪除、不公開，或只開放登入的使用者觀看（例如被列為敏感內容）。若是後者，在這個瀏覽器登入 Threads 後重新載入即可預覽；內嵌碼放到網站上時，未登入 Threads 或封鎖第三方 Cookie 的訪客也會看到錯誤。也可以切換到「原始碼與中繼資料」查看已儲存的內容，或按下方「在 Threads 開啟」。');
+        setPreviewState('error', 'Threads 不提供這篇貼文的內嵌卡片，可能是貼文已刪除、不公開，或只開放登入的使用者觀看（例如被列為敏感內容）。若是後者，在這個瀏覽器登入 Threads 後重新載入即可預覽；內嵌碼放到網站上時，未登入 Threads 或封鎖第三方 Cookie 的訪客也會看到錯誤。也可以切換到「媒體」或「原始碼與中繼資料」查看已儲存的內容，或按下方「在 Threads 開啟」。');
         return;
       }
       if (data && typeof data === 'object') {
@@ -1477,7 +1511,7 @@ function handleInspectorKeydown(e) {
   if (!isInspectorShowing() || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   if (activeModal && activeModal.id !== 'inspector') return;
   const target = e.target;
-  if (target.getAttribute('role') === 'tab' || target.isContentEditable) return;
+  if (target.getAttribute('role') === 'tab' || target.tagName === 'VIDEO' || target.isContentEditable) return;
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
     e.preventDefault();
     navigatePreview(e.key === 'ArrowLeft' ? -1 : 1);
@@ -1521,6 +1555,7 @@ function closePreviewModal() {
   deactivateModal('inspector');
   clearTimeout(previewLoadTimer);
   document.getElementById('previewIframe').src = 'about:blank';
+  clearMediaPane();
   currentPreviewArticle = null;
   currentPreviewIndex = -1;
   markCurrentRow();
@@ -1552,9 +1587,8 @@ function switchPreviewTab(tabName) {
     p.classList.remove('active');
     p.hidden = true;
   });
-  const activePane = tabName === 'embed'
-    ? document.getElementById('paneEmbed')
-    : document.getElementById('paneRaw');
+  const activeTab = document.querySelector(`.preview-tab[data-tab="${tabName}"]`);
+  const activePane = document.getElementById(activeTab.getAttribute('aria-controls'));
   activePane.classList.add('active');
   activePane.hidden = false;
   renderPreviewModalContent();
@@ -1588,8 +1622,11 @@ function renderPreviewModalContent() {
   renderPreviewNav();
   document.getElementById('previewOpenThreadsLink').href = sanitizeUrl(article.postLink || '#');
   renderPreviewTimes(article);
+  clearMediaPane();
   if (currentPreviewTab === 'embed') {
     renderEmbedPane(article);
+  } else if (currentPreviewTab === 'media') {
+    void renderMediaPane(article);
   } else if (currentPreviewTab === 'raw') {
     renderRawPane(article);
   }
@@ -1623,7 +1660,7 @@ function renderEmbedPane(article) {
     iframe.src = 'about:blank';
     setPreviewState(
       'error',
-      '這篇貼文沒有可用的連結，無法載入 Threads 原生內嵌預覽。請切換到上方「原始碼與中繼資料」分頁，查看已儲存的內容。',
+      '這篇貼文沒有可用的連結，無法載入 Threads 原生內嵌預覽。請切換到上方「媒體」或「原始碼與中繼資料」分頁，查看已儲存的內容。',
       { retryable: false }
     );
     return;
@@ -1641,8 +1678,187 @@ function renderEmbedPane(article) {
     setPreviewState('error', '無法載入 Threads 原生內嵌預覽。可能是網路連線問題，或這篇貼文已被刪除。');
   };
   previewLoadTimer = setTimeout(() => {
-    setPreviewState('error', '載入 Threads 原生內嵌預覽逾時。請確認網路連線後重試，或切換到「原始碼與中繼資料」分頁。');
+    setPreviewState('error', '載入 Threads 原生內嵌預覽逾時。請確認網路連線後重試，或切換到「媒體」、「原始碼與中繼資料」分頁。');
   }, 10000);
+}
+let mediaObjectUrls = [];
+let mediaRenderId = 0;
+function clearMediaPane() {
+  mediaRenderId++;
+  document.getElementById('previewMediaView').replaceChildren();
+  mediaObjectUrls.forEach(url => URL.revokeObjectURL(url));
+  mediaObjectUrls = [];
+}
+function formatFileSize(bytes) {
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  return `${Math.ceil(bytes / 1024)} KB`;
+}
+function getMediaFileName(article, file, number) {
+  const author = article.author.replace(/^@/, '').replace(/[\\/:*?"<>|\s]+/g, '_');
+  const extension = file.blob.type.split('/')[1].replace('jpeg', 'jpg');
+  return `${author}_${extractThreadsPostIdFromLink(article.postLink)}_${number}.${extension}`;
+}
+function createMediaItem(article, file, number, total) {
+  const typeName = file.type === 'video' ? '影片' : '圖片';
+  const label = `${typeName} ${number} / ${total}`;
+  const url = URL.createObjectURL(file.blob);
+  mediaObjectUrls.push(url);
+  const media = document.createElement(file.type === 'video' ? 'video' : 'img');
+  const info = document.createElement('span');
+  const describe = (width, height) => {
+    info.textContent = [label, width && height ? `${width} x ${height}` : '', formatFileSize(file.size)].filter(Boolean).join(' · ');
+  };
+  if (file.type === 'video') {
+    media.controls = true;
+    media.preload = 'metadata';
+    media.setAttribute('aria-label', `${article.author} 的貼文${label}`);
+    media.addEventListener('loadedmetadata', () => describe(media.videoWidth, media.videoHeight));
+  } else {
+    media.width = file.width;
+    media.height = file.height;
+    media.alt = `${article.author} 的貼文${label}`;
+  }
+  media.src = url;
+  describe(file.width, file.height);
+  const download = document.createElement('a');
+  download.className = 'btn btn-sm';
+  download.href = url;
+  download.download = getMediaFileName(article, file, number);
+  download.textContent = '下載';
+  download.setAttribute('aria-label', `下載${label}`);
+  const caption = document.createElement('figcaption');
+  caption.append(info, download);
+  const figure = document.createElement('figure');
+  figure.className = 'preview-media-item';
+  figure.append(media, caption);
+  return figure;
+}
+function createMediaNote(text) {
+  const note = document.createElement('p');
+  note.className = 'preview-media-note';
+  note.textContent = text;
+  return note;
+}
+async function renderMediaPane(article) {
+  const container = document.getElementById('previewMediaView');
+  const renderId = mediaRenderId;
+  try {
+    const files = await getPostMedia(getArticleStorageKey(article));
+    if (renderId !== mediaRenderId) return;
+    container.append(...(files.length > 0
+      ? files.map((file, index) => createMediaItem(article, file, index + 1, files.length))
+      : [createMediaNote('這篇沒有存下圖片或影片。如果原貼文有，在 Threads 再存一次，或執行「更新貼文資料」就會補抓。')]));
+  } catch (err) {
+    console.error('[Dashboard] 讀取圖片和影片失敗:', err);
+    if (renderId === mediaRenderId) container.append(createMediaNote('讀取圖片和影片失敗，請重新整理頁面後再試一次。'));
+  }
+}
+let isExportingMedia = false;
+async function writeExportFile(folder, name, content) {
+  const handle = await folder.getFileHandle(name, { create: true });
+  const writable = await handle.createWritable();
+  await writable.write(content);
+  await writable.close();
+}
+async function exportMediaFolder(articles) {
+  if (isExportingMedia) {
+    showToast('正在匯出圖片和影片，請等這次完成');
+    return;
+  }
+  if (!('showDirectoryPicker' in window)) {
+    showToast('這個瀏覽器不支援寫入資料夾，請到預覽抽屜的「媒體」分頁逐一下載', { type: 'error' });
+    return;
+  }
+  isExportingMedia = true;
+  let progress = null;
+  try {
+    const mediaKeys = new Set(await getMediaPostKeys());
+    if (!articles.some(article => mediaKeys.has(getArticleStorageKey(article)))) {
+      showToast('這次匯出的貼文沒有存下圖片或影片');
+      return;
+    }
+    const parent = await window.showDirectoryPicker({ id: 'threadkeep-export', mode: 'readwrite', startIn: 'documents' });
+    const folderName = `Threadkeep-${formatExportTime(new Date()).replace(/[-:]/g, '').replace(' ', '-')}`;
+    const folder = await parent.getDirectoryHandle(folderName, { create: true });
+    const mediaFolder = await folder.getDirectoryHandle('media', { create: true });
+    const records = getFullExportData(articles);
+    let fileCount = 0;
+    progress = createProgressToast('正在匯出圖片和影片，請不要關閉這個分頁…');
+    for (const [index, article] of articles.entries()) {
+      progress.update(`正在匯出圖片和影片，請不要關閉這個分頁… (${index + 1}/${articles.length} 篇)`);
+      const names = [];
+      for (const file of await getPostMedia(getArticleStorageKey(article))) {
+        const name = getMediaFileName(article, file, names.length + 1);
+        await writeExportFile(mediaFolder, name, file.blob);
+        names.push(`media/${name}`);
+      }
+      records[index].media = names;
+      fileCount += names.length;
+    }
+    await writeExportFile(folder, 'posts.json', JSON.stringify(records, null, 4));
+    progress.finish(`已匯出 ${articles.length} 篇貼文、${fileCount} 個圖片和影片到「${folderName}」資料夾`);
+    void playSound('complete');
+  } catch (err) {
+    progress?.dismiss();
+    if (err.name === 'AbortError') {
+      showToast('已取消匯出');
+      return;
+    }
+    console.error('[Dashboard] 匯出圖片和影片失敗:', err);
+    showToast(`匯出失敗：${err.message}`, { type: 'error' });
+  } finally {
+    isExportingMedia = false;
+  }
+}
+const MEDIA_USAGE_CONTROLS = [
+  { type: 'image', name: '圖片', unit: '張', usageId: 'imageUsage', buttonId: 'deleteImagesBtn' },
+  { type: 'video', name: '影片', unit: '支', usageId: 'videoUsage', buttonId: 'deleteVideosBtn' }
+];
+function setupMediaUsage() {
+  const menu = document.getElementById('settingsMenu');
+  menu.addEventListener('beforetoggle', (event) => {
+    if (event.newState === 'open') void renderMediaUsage();
+  });
+  MEDIA_USAGE_CONTROLS.forEach((control) => {
+    document.getElementById(control.buttonId).addEventListener('click', () => {
+      menu.hidePopover();
+      void deleteAllMediaOfType(control);
+    });
+  });
+}
+async function renderMediaUsage() {
+  try {
+    const usage = await getMediaUsage();
+    MEDIA_USAGE_CONTROLS.forEach(({ type, unit, usageId, buttonId }) => {
+      const { count, size } = usage[type];
+      document.getElementById(usageId).textContent = count > 0 ? `${count} ${unit}，${formatFileSize(size)}` : `0 ${unit}`;
+      document.getElementById(buttonId).disabled = count === 0;
+    });
+  } catch (err) {
+    console.error('[Dashboard] 讀取圖片和影片用量失敗:', err);
+    MEDIA_USAGE_CONTROLS.forEach(({ usageId, buttonId }) => {
+      document.getElementById(usageId).textContent = '讀取失敗';
+      document.getElementById(buttonId).disabled = true;
+    });
+  }
+}
+async function deleteAllMediaOfType({ type, name, unit }) {
+  try {
+    const { count, size } = (await getMediaUsage())[type];
+    const confirmed = await showConfirm(
+      `刪除所有${name}`,
+      `這會刪除已儲存的 ${count} ${unit}${name}（${formatFileSize(size)}），貼文文字會保留。此動作無法復原。之後再存同一篇，或執行「更新貼文資料」，會重新下載還在 Threads 上的${name}。`,
+      { confirmText: `刪除${name}` }
+    );
+    if (!confirmed) return;
+    await deleteMediaByType(type);
+    void playSound('delete');
+    showToast(`已刪除 ${count} ${unit}${name}，釋出 ${formatFileSize(size)}`);
+  } catch (err) {
+    console.error(`[Dashboard] 刪除${name}失敗:`, err);
+    showToast(`刪除${name}失敗：${err.message}`, { type: 'error' });
+  }
 }
 function retryPreviewEmbed() {
   if (currentPreviewArticle) renderEmbedPane(currentPreviewArticle);

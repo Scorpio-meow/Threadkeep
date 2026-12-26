@@ -54,7 +54,7 @@
     worker = new Worker(root.dataset.worker);
     worker.addEventListener('message', handleMessage);
     worker.addEventListener('error', (event) => fail(event.message));
-    worker.postMessage({ type: 'load', url: site.rawFileUrl('content.js') });
+    worker.postMessage({ type: 'load', url: site.rawFileUrl('src/content/content.js') });
   }
   function fail(message) {
     errorText.textContent = `無法載入 content.js（${message}）。請確認網路連線後重試。`;

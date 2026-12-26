@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const context = vm.createContext({});
-vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'content.js'), 'utf8'), context);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src/content/content.js'), 'utf8'), context);
 const clean = vm.runInContext('cleanExtractedPostContent', context);
 
 test('keeps a post line that mentions a view count', () => {

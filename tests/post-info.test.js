@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const dashboardSource = fs.readFileSync(path.join(__dirname, '..', 'dashboard.js'), 'utf8').replace(/\r\n/g, '\n');
+const dashboardSource = fs.readFileSync(path.join(__dirname, '..', 'src/dashboard/dashboard.js'), 'utf8').replace(/\r\n/g, '\n');
 const functionSource = (header) => {
   const start = dashboardSource.indexOf(header);
   return dashboardSource.slice(start, dashboardSource.indexOf('\n}\n', start) + 2);

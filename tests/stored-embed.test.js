@@ -8,7 +8,7 @@ const readSource = (file) => fs.readFileSync(path.join(__dirname, '..', file), '
 const writes = [];
 const chrome = { storage: { local: { set: async (updates) => { writes.push(Object.keys(updates)); } } } };
 const context = vm.createContext({ URL, Intl, chrome, console: { log() {}, warn() {} } });
-vm.runInContext(readSource('article-store.js'), context, { filename: 'article-store.js' });
+vm.runInContext(readSource('src/shared/article-store.js'), context, { filename: 'src/shared/article-store.js' });
 const buildThreadsEmbedCode = vm.runInContext('buildThreadsEmbedCode', context);
 const rebuildStoredEmbedCodes = vm.runInContext('rebuildStoredEmbedCodes', context);
 
@@ -47,7 +47,7 @@ test('writes nothing when every stored embed code is already the official one', 
 
 test('loads the storage helpers, sound and content script in one scope without name clashes', () => {
   const shared = vm.createContext({});
-  for (const file of ['article-store.js', 'sound.js', 'content.js']) {
+  for (const file of ['src/shared/article-store.js', 'src/shared/sound.js', 'src/content/content.js']) {
     vm.runInContext(readSource(file), shared, { filename: file });
   }
   assert.equal(typeof vm.runInContext('buildThreadsEmbedCode', shared), 'function');

@@ -1,0 +1,61 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: 檢查
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: 發布
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: 取得原始碼
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: 確認標籤與版本號一致
+        run: |
+          version=$(jq -r .version manifest.json)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::標籤 $GITHUB_REF_NAME 與 manifest.json 的版本 $version 不一致"
+            exit 1
+          fi
+
+      - name: 取出這一版的更新紀錄
+        run: |
+          awk -v heading="## [${GITHUB_REF_NAME#v}]" '
+            index($0, "## [") == 1 { found = index($0, heading) == 1; next }
+            found
+          ' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md 沒有 $GITHUB_REF_NAME 的內容"
+            exit 1
+          fi
+
+      - name: 下載安裝檔
+        uses: actions/download-artifact@v8
+        with:
+          name: Threadkeep
+
+      - name: 建立或更新 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --title "Threadkeep $GITHUB_REF_NAME" --notes-file notes.md
+            gh release upload "$GITHUB_REF_NAME" Threadkeep-*.zip --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" Threadkeep-*.zip --verify-tag --title "Threadkeep $GITHUB_REF_NAME" --notes-file notes.md
+          fi

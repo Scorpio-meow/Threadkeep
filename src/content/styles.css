@@ -1,3 +1,61 @@
+.threads-save-button {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 36px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: #424242;
+    cursor: pointer;
+}
+
+.threads-save-button svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.threads-save-button__check,
+.threads-save-button.is-saved .threads-save-button__handle {
+    display: none;
+}
+
+.threads-save-button.is-saved .threads-save-button__check {
+    display: inline;
+}
+
+.threads-save-button:hover,
+.threads-save-button.is-saved {
+    color: #83632a;
+}
+
+.threads-save-button:focus-visible {
+    outline: 2px solid #83632a;
+    outline-offset: -2px;
+}
+
+.__fb-dark-mode .threads-save-button {
+    color: #cccccc;
+}
+
+.__fb-dark-mode .threads-save-button:hover,
+.__fb-dark-mode .threads-save-button.is-saved {
+    color: #d9bc7a;
+}
+
+.__fb-dark-mode .threads-save-button:focus-visible {
+    outline-color: #d9bc7a;
+}
+
 .threads-save-notification {
     position: fixed;
     top: 20px;

@@ -9,7 +9,7 @@
 [介紹頁](https://scorpio-meow.github.io/Threadkeep/) · [Threadfolio 範例網站](https://scorpio-meow.github.io/Threadfolio-Example/) · [回報問題](https://github.com/Scorpio-meow/Threadkeep/issues/new/choose) · [版本紀錄](./CHANGELOG.md)
 
 [![Website](https://img.shields.io/badge/Website-GitHub_Pages-D12F35?style=for-the-badge&logo=githubpages&logoColor=white)](https://scorpio-meow.github.io/Threadkeep/)
-[![Version](https://img.shields.io/badge/version-2.10.0-blue?style=for-the-badge)](./manifest.json)
+[![Version](https://img.shields.io/badge/version-2.11.0-blue?style=for-the-badge)](./manifest.json)
 [![Manifest](https://img.shields.io/badge/Manifest-V3-brightgreen?style=for-the-badge&logo=googlechrome&logoColor=white)](https://developer.chrome.com/docs/extensions/mv3/intro/)
 [![License](https://img.shields.io/badge/license-MIT-yellow?style=for-the-badge)](./LICENSE)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-success?style=for-the-badge)](#技術規格)
@@ -35,6 +35,7 @@
 - [功能](#功能)
   - [功能一覽](#功能一覽)
   - [自動擷取與儲存](#自動擷取與儲存)
+  - [圖片與影片](#圖片與影片)
   - [內文清洗與欄位擷取](#內文清洗與欄位擷取)
   - [Popup 與控制面板](#popup-與控制面板)
   - [篩選、排序與標籤雲](#篩選排序與標籤雲)
@@ -73,7 +74,7 @@
 
 Threads 內建的「儲存」只能在 Threads 裡回頭翻看。想把喜歡的貼文嵌進自己的網站、整理成清單或留一份備份，就得一篇篇打開「分享」→「內嵌程式碼」複製，再自己記下內文、作者與發文時間。Threadkeep 就是為了省下這些步驟而做的。
 
-Threadkeep 是基於 Google Chrome Manifest V3 的輕量瀏覽器擴充功能，純前端、零外部依賴。所有資料都存在瀏覽器本機的 `chrome.storage.local`，不需要後端伺服器、外部資料庫或第三方 API 金鑰。
+Threadkeep 是基於 Google Chrome Manifest V3 的輕量瀏覽器擴充功能，純前端、零外部依賴。所有資料都存在瀏覽器本機：文字在 `chrome.storage.local`，圖片和影片在擴充功能自己的 IndexedDB，不需要後端伺服器、外部資料庫或第三方 API 金鑰。
 
 > [!NOTE]
 > 舊名「Threads 程式碼儲存器」（Threads Code Saver），2.7.0 起改名為 Threadkeep；repo 也從 `threads-embedded-code` 改名為 `Threadkeep`。
@@ -82,11 +83,12 @@ Threadkeep 是基於 Google Chrome Manifest V3 的輕量瀏覽器擴充功能，
 
 | 特色 | 說明 |
 | :--- | :--- |
-| **無感自動擷取** | 在貼文下方點「分享」→「內嵌程式碼」，內嵌碼、內文、作者、發文時間與標籤就自動存下，不必另外複製。內嵌碼使用「自動」主題，嵌進網頁後會跟著讀者的淺色／深色設定切換。 |
+| **一鍵儲存** | 每篇貼文的書籤旁邊會多一顆 Threadkeep 按鈕（收納盒圖示），點一下，內嵌碼、內文、作者、發文時間與標籤就自動存下，不必另外複製；存過的貼文，按鈕會變成香檳金色並打勾。內嵌碼使用「自動」主題，嵌進網頁後會跟著讀者的淺色／深色設定切換。 |
+| **留下圖片與影片** | 儲存貼文時一併存下 Threads 提供的最大尺寸圖片與最高畫質影片，不縮圖、不重新壓縮。原貼文刪除後，仍能在控制面板查看、播放與下載。 |
 | **原始排版保真** | 採用頂層文字容器分析演算法，完整保留段落與換行，不會把多行內文壓成一行。 |
 | **多層雜訊過濾** | 內建 44 條過濾正規表達式，自動剝離作者簡介、相對發文時間、輪播計數及平台導覽文字。 |
-| **本機隱私安全** | 資料 100% 留存於瀏覽器本機儲存區，不會上傳到任何伺服器；對外連線僅限 Threads 官方網域（即時預覽與背景更新）及介面字型所用的 Google Fonts，音效與背景音樂隨擴充功能打包，無追蹤、無遙測。 |
-| **靈活跨端複用** | 提供三種匯出，都是內容為 `const posts = [...]` 的 `.js` 檔：「僅內嵌碼」只含內嵌碼（`threads-embed-codes-*.js`），可直接貼進網頁；「精選格式」附上連結、作者、內文與標籤（`threads-featured-data-*.js`），給 Threadfolio 當資料來源；「完整備份」保留發文時間、失效狀態等全部欄位（`threads-full-data-*.js`），用於備份與還原。 |
+| **本機隱私安全** | 資料 100% 留存於瀏覽器本機儲存區，不會上傳到任何伺服器；對外連線僅限 Threads 官方網域（即時預覽與背景更新）、Threads 存放圖片與影片的主機（`cdninstagram.com`、`fbcdn.net`）及介面字型所用的 Google Fonts，音效與背景音樂隨擴充功能打包，無追蹤、無遙測。 |
+| **靈活跨端複用** | 提供七種匯出。三種是內容為 `const posts = [...]` 的 `.js` 檔：「僅內嵌碼」只含內嵌碼（`threads-embed-codes-*.js`），可直接貼進網頁；「精選格式」附上連結、作者、內文與標籤（`threads-featured-data-*.js`），給 Threadfolio 當資料來源；「完整備份」保留發文時間、失效狀態等全部欄位（`threads-full-data-*.js`），用於備份與還原。另有 JSON、Markdown、CSV，以及把圖片和影片一起存成資料夾的「含圖片和影片」。 |
 
 ### 搭配 Threadfolio
 
@@ -104,7 +106,7 @@ flowchart LR
     C -->|"作為資料來源"| D["Threadfolio 精選貼文網站"]
 ```
 
-1. 在 Threads 看到想留下的貼文時，在貼文下方點「分享」→「內嵌程式碼」，Threadkeep 就會把它存進瀏覽器。
+1. 在 Threads 看到想留下的貼文時，點書籤旁的 Threadkeep 按鈕（收納盒圖示），就會存進瀏覽器。
 2. 在控制面板側欄「資料」的「匯出」選單選「**精選格式**」，擴充功能會自動去除作者帳號的 `@` 前綴並輸出成前端可直接讀取的物件陣列。
 3. 把匯出的檔案交給 [Threadfolio](https://github.com/Scorpio-meow/Threadfolio-Example) 當資料來源，即可更新個人精選貼文網站。
 
@@ -124,24 +126,29 @@ flowchart LR
 
 ### 安裝擴充功能
 
-1. 取得專案原始碼：
+1. 取得 Threadkeep，兩種方式擇一：
+   - **下載安裝檔**：到 [Releases](https://github.com/Scorpio-meow/Threadkeep/releases/latest) 下載 `Threadkeep-版本號.zip`，解壓縮到一個會長期保留的資料夾。
+   - **用 Git 取得原始碼**：
 
-   ```bash
-   git clone https://github.com/Scorpio-meow/Threadkeep.git
-   ```
+     ```bash
+     git clone https://github.com/Scorpio-meow/Threadkeep.git
+     ```
 
 2. 開啟瀏覽器的擴充功能管理頁面：
    - Google Chrome：在網址列輸入 `chrome://extensions/`
    - Microsoft Edge：在網址列輸入 `edge://extensions/`
 3. 開啟頁面右上角的「**開發人員模式**」（Developer mode）。
 4. 點左上角的「**載入未封裝項目**」（Load unpacked）。
-5. 選取本專案的根目錄（包含 [manifest.json](./manifest.json) 的資料夾）。
+5. 選取解壓縮後的資料夾，或專案的根目錄（包含 [manifest.json](./manifest.json) 的那一層）。
 6. 在瀏覽器工具列的擴充功能清單中，把「Threadkeep」釘選到工具列。
+
+> [!IMPORTANT]
+> 更新版本時，把新檔案覆蓋到**原本的資料夾**，再到擴充功能頁面按「重新載入」。瀏覽器用資料夾路徑辨識未封裝的擴充功能，載入另一個資料夾會被當成新的擴充功能，看不到原本的收藏；原本的那個也不要移除，移除會刪掉收藏。
 
 ### 儲存第一篇貼文
 
-1. 在 Threads 貼文下方點「分享」，再點對話框底部的「內嵌程式碼」。
-2. 擴充功能攔截內嵌對話框，擷取內嵌碼、內文、作者、發文時間與標籤並存進瀏覽器，頁面右上角出現「內嵌程式碼已儲存」通知。
+1. 在 Threads 貼文下方，點書籤旁的 Threadkeep 按鈕（收納盒圖示）。
+2. 擴充功能擷取內嵌碼、內文、作者、發文時間與標籤並存進瀏覽器，頁面右上角出現「貼文已存進 Threadkeep」通知，按鈕變成香檳金色並打勾。點「分享」，再點對話框底部的「內嵌程式碼」，也一樣會存下。
 3. 點瀏覽器工具列的 Threadkeep 圖示開啟 Popup，可以搜尋、篩選、排序、複製或刪除貼文，並從「更多」選單匯出或匯入。
 4. 需要完整管理時，在 Popup 點「開啟控制面板」：以瀑布流卡片瀏覽、用側欄分類與標籤雲篩選、在預覽抽屜檢視官方內嵌卡片，或勾選多篇做批次處理。
 
@@ -156,23 +163,46 @@ flowchart LR
 
 | 功能 | 重點 | 詳細說明 |
 | :--- | :--- | :--- |
-| 自動擷取 | 點「分享」→「內嵌程式碼」就存下內嵌碼與中繼資料，內嵌碼為「自動」主題 | [自動擷取與儲存](#自動擷取與儲存) |
+| 自動擷取 | 點貼文下方的 Threadkeep 按鈕，或「分享」→「內嵌程式碼」就存下內嵌碼與中繼資料，內嵌碼為「自動」主題 | [自動擷取與儲存](#自動擷取與儲存) |
+| 圖片與影片 | 存下最大尺寸圖片與最高畫質影片，可查看、播放、下載，並顯示佔用空間 | [圖片與影片](#圖片與影片) |
 | 內文清洗 | 保留段落換行，以 44 條規則剔除 UI 與時間雜訊 | [內文清洗與欄位擷取](#內文清洗與欄位擷取) |
 | 兩種介面 | 480×600px 的 Popup 快速檢索，全螢幕控制面板做完整管理 | [Popup 與控制面板](#popup-與控制面板) |
 | 篩選與排序 | 6 種篩選、6 種排序，加上標籤雲與作者雲 | [篩選、排序與標籤雲](#篩選排序與標籤雲) |
-| 即時預覽 | 從右側滑出的抽屜載入官方內嵌卡片，高度自動貼合 | [即時預覽](#即時預覽) |
-| 更新貼文資料 | 用同一個背景分頁循序更新，自動標記與恢復失效貼文 | [更新貼文資料與失效偵測](#更新貼文資料與失效偵測) |
-| 匯出與匯入 | 三種 `.js` 匯出格式，合併或完全覆寫兩種匯入方式 | [匯出與匯入](#匯出與匯入) |
+| 即時預覽 | 從右側滑出的抽屜載入官方內嵌卡片，也能看已存下的圖片和影片 | [即時預覽](#即時預覽) |
+| 更新貼文資料 | 用同一個背景分頁循序更新，補抓圖片和影片，自動標記與恢復失效貼文 | [更新貼文資料與失效偵測](#更新貼文資料與失效偵測) |
+| 匯出與匯入 | 七種匯出格式（含圖片和影片），合併或完全覆寫兩種匯入方式 | [匯出與匯入](#匯出與匯入) |
 | 無障礙 | 鍵盤操作、live region、深色與高對比模式、可復原的刪除 | [無障礙與可復原操作](#無障礙與可復原操作) |
 | 音效與視覺 | 六種短音效與可選的背景音樂，象牙白、墨黑、香檳金的視覺系統 | [音效、背景音樂與視覺](#音效背景音樂與視覺) |
 
 ### 自動擷取與儲存
 
-- **點擊委派與對話框偵測**：在 `document` 以捕獲階段掛一個點擊監聽，只有點到「內嵌程式碼」時才擷取貼文內容；`MutationObserver` 只負責在 DOM 變動後（每個畫面影格最多一次）檢查是否出現內嵌對話框，不掃描整頁按鈕。只有在點擊之後，才會每 250ms（`EMBED_DIALOG_POLL_MS`）檢查一次內嵌碼是否出現，最多等 8 秒（`EMBED_DIALOG_TIMEOUT_MS`）。
+- **貼文下方的 Threadkeep 按鈕**：`addSaveButtons` 在每篇貼文的操作列（讚、回覆、轉發、分享、書籤）最後加上一顆按鈕。點擊後 `savePost` 直接從該篇貼文擷取內容，內嵌碼由 `buildThreadsEmbedCode` 用貼文網址產生，不需要打開內嵌對話框。貼文網址取自發文時間上的連結，所以引用別人貼文時存的是外層這一篇。操作列以「同一列至少有 4 顆圖示按鈕」辨識，不依賴 Threads 的 class 名稱或介面語言。
+- **看得出哪些存過**：存過的貼文，按鈕會變成香檳金色並打勾，再點一次會更新資料。在 Popup 或控制面板刪除後，按鈕會跟著變回未儲存。Threads 自己的書籤不受影響，兩邊的收藏各自獨立。
+- **點擊委派與對話框偵測**：在 `document` 以捕獲階段掛一個點擊監聽，只有點到「內嵌程式碼」時才擷取貼文內容；`MutationObserver` 只負責在 DOM 變動後（每個畫面影格最多一次）檢查是否出現內嵌對話框，並替還沒有按鈕的貼文加上 Threadkeep 按鈕。只有在點擊之後，才會每 250ms（`EMBED_DIALOG_POLL_MS`）檢查一次內嵌碼是否出現，最多等 8 秒（`EMBED_DIALOG_TIMEOUT_MS`）。
 - **主動式偵測機制**：透過 `processOpenEmbedDialogs` 函式，即使對話框由非擴充功能按鈕開啟，也能自動解析對話框中的唯讀輸入框並儲存。
 - **「自動」主題內嵌碼**：Threads 內嵌對話框一打開預設是「白色」主題。2.9.0 起，儲存前會在 `<blockquote>` 加上 `data-theme="auto"`，結果與對話框裡「自動」主題的程式碼相同；嵌進網頁後會依讀者系統的淺色／深色設定切換。2.8.0（含）以前存的貼文，會在下次開啟 Popup 或控制面板時自動轉換（細節見[內嵌碼「自動」主題](#3-內嵌碼自動主題)）。
 - **存檔後檢查內嵌可用性**：在 Threads 儲存貼文後，`content.js` 會在背景以不帶 Cookie 的請求檢查一次 Threads 是否提供這篇的內嵌卡片，結果寫入 `embeddable` 與 `embeddableCheckedAt`。
 - **上下文保護封裝**：內建 `safeStorageGet` 與 `safeStorageSet`，自動檢查擴充功能執行環境的生命週期（`isExtensionAlive`），避免擴充功能更新或重載時拋出未捕獲的 `Extension context invalidated` 例外。
+
+### 圖片與影片
+
+文字存好並顯示提示後，背景程式接著下載這篇貼文的圖片和影片，不影響你繼續瀏覽。
+
+| 項目 | 存下的版本 |
+| :--- | :--- |
+| 圖片 | Threads 提供的最大尺寸，原檔直接存入，不縮圖、不轉檔 |
+| 影片 | Threads 播放清單裡畫質最高的版本（多半是 1080p）。畫面與聲音是兩個檔案，存入前合併成一個 `.mp4`，不重新壓縮 |
+| 影片（備援） | 未登入時的頁面沒有播放清單，改用頁面上的 mp4；最高畫質抓不到時，改用官方內嵌頁的 mp4（最高約 720p） |
+
+- **只存這一篇的內容**：引用別人貼文時，不會存到被引用那篇的圖片；只有配樂、沒有畫面的音訊與外部連結的縮圖也不存。
+- **沒抓到會提示**：部分檔案下載失敗時，Threads 頁面右上角會說明有幾個沒存到，文字與其他檔案照常保留。再點一次 Threadkeep 按鈕就會重試。
+- **重存不會弄丟舊檔**：每個檔案都是下載成功才取代舊的，所以原貼文的圖片已經不見時，之前存的還在。
+- **以前存的貼文**：在控制面板執行「更新貼文資料」會補抓，但原貼文必須還在 Threads 上。
+- **管理空間**：控制面板右上角「設定」會列出圖片和影片各佔多少空間，可以只刪圖片或只刪影片，貼文文字會保留。
+- **跟著貼文刪除**：刪除貼文時，圖片和影片在「復原」提示消失後才一起刪除；按「復原」就全部保留。
+
+> [!IMPORTANT]
+> 移除擴充功能、清除瀏覽器資料或換電腦時，圖片和影片會消失；要留下來請先在控制面板用「含圖片和影片」匯出，或在預覽抽屜的「媒體」分頁單獨下載。其他匯出格式都只有文字。匯出的圖片和影片不能再匯入 Threadkeep。圖片和影片的著作權屬於原作者，公開使用前請先取得同意。
 
 ### 內文清洗與欄位擷取
 
@@ -196,7 +226,7 @@ flowchart LR
 
 ### Popup 與控制面板
 
-- **Popup 快速面板**（480×600px）：頁首右側是「開啟控制面板」與「更多」，「更多」選單收納三種匯出（各附一行說明）、匯入與清除全部；下方是搜尋、篩選與排序，以及單欄貼文卡片（內文最多 3 行，按鈕依序為在 Threads 查看原文、複製內嵌碼、刪除）。
+- **Popup 快速面板**（480×600px）：頁首右側是「開啟控制面板」與「更多」，「更多」選單收納六種文字匯出（各附一行說明）、匯入與清除全部；下方是搜尋、篩選與排序，以及單欄貼文卡片（內文最多 3 行，按鈕依序為在 Threads 查看原文、複製內嵌碼、刪除）。
 - **控制面板**：全螢幕桌面工作區。左側欄由上而下是歡迎卡片、2×2 分類格、標籤雲、作者雲與資料按鈕格；中間是瀑布流卡片，依視窗寬度自動分欄（每欄至少 280px，窄螢幕一欄），卡片高度隨內文長短排列、不留空隙；預覽是點了才出現的右側抽屜。
 - **瀑布流排版**：瀏覽器還沒有原生的 CSS 瀑布流，所以清單是 4px 列高的 CSS Grid，由 `ResizeObserver` 依每張卡片的實際高度設定 `grid-row-end: span N`；展開全文或視窗變寬時卡片會自動重排。DOM 與鍵盤順序仍照排序由左到右，不會像 `columns` 那樣先跑完一欄。
 - **分批渲染長清單**：清單一次只建立 60 張卡片（Popup 為 30 張），捲到接近底部或按「顯示更多」才載入下一批；卡片上的按鈕事件統一由清單容器委派。
@@ -243,11 +273,12 @@ Popup 與控制面板都提供 6 種篩選與 6 種排序。
 ### 即時預覽
 
 - **點了才滑出的預覽抽屜**：平常不佔版面；點卡片上的作者名稱或卡片空白處（拖曳選取文字時不觸發），抽屜從右側滑出、背景變暗。抽屜是對話框（`role="dialog"`、`aria-modal="true"`），開啟時焦點移到關閉鈕並鎖在抽屜內；標題列顯示作者與「第 N / M 篇」。
-- **雙分頁即時渲染**：
+- **三個分頁**：
   - **內嵌預覽**（Official Embed）：遵循 Chrome Manifest V3 與 Threads 官方嵌入規範，透過安全 Frame 直接載入官方即時卡片，呈現完整的互動按鈕與動態樣式。
+  - **媒體**：查看已存下的圖片、播放影片，並列出尺寸與檔案大小，每個檔案都能單獨下載。檔案切到這個分頁才讀取，不拖慢清單。
   - **原始碼與中繼資料**（Embed Code & Metadata）：檢視完整內文、乾淨的 `<blockquote>` 代碼與貼文中繼屬性對照表格。
 - **寬度與高度自適應**：抽屜最寬 560px（窄螢幕時等於視窗寬），內嵌卡片隨抽屜寬度縮放；高度由注入至 iframe 的 Content Script 量測 `.Embed` 容器後回報，長短貼文皆精準貼合，不留多餘空白或捲軸。
-- **實際載入狀態回饋**：區分「載入中」「載入逾時（10 秒）」與「載入失敗」三種狀態，逾時或失敗時顯示錯誤說明與「重新載入」按鈕；若該貼文沒有可用連結，則直接提示改看「原始碼與中繼資料」分頁。Threads 不提供內嵌的貼文（`/embed` 回 HTTP 500）會顯示中文說明，不會出現 Meta 的英文錯誤頁。
+- **實際載入狀態回饋**：區分「載入中」「載入逾時（10 秒）」與「載入失敗」三種狀態，逾時或失敗時顯示錯誤說明與「重新載入」按鈕；若該貼文沒有可用連結，則直接提示改看「媒體」或「原始碼與中繼資料」分頁。Threads 不提供內嵌的貼文（`/embed` 回 HTTP 500）會顯示中文說明，不會出現 Meta 的英文錯誤頁。
 - **帶著登入狀態預覽**：預覽從 `www.threads.com` 載入，會沿用瀏覽器的 Threads 登入狀態；只開放登入者觀看的貼文（例如被列為敏感內容），登入 Threads 後也能預覽。這類貼文的內嵌碼放到網站上時，只有已登入 Threads、且瀏覽器允許第三方 Cookie 的訪客看得到。
 - **快捷鍵與導覽**：支援 `ESC`、點背景或關閉鈕關閉，左／右方向鍵切換上一篇／下一篇貼文（背後對應的卡片會捲到可見範圍並加上外框），一鍵複製內嵌碼及直接開啟原文；關閉後焦點回到正在預覽的那張卡片。載入中顯示吉祥物動畫。
 
@@ -256,6 +287,7 @@ Popup 與控制面板都提供 6 種篩選與 6 種排序。
 - **循序非同步更新**：點「更新貼文資料」時，系統會依照當前篩選與排序後的結果建立佇列（若已勾選貼文，則僅更新目前篩選結果中被勾選的項目；勾選後又被篩掉的貼文不會更新），並重複使用**同一個背景工作分頁**循序載入，避免多開分頁造成卡頓或觸發平台流量限制。
 - **寬鬆的安全上限**：每篇的分頁載入與頁面解析合計最多等 60 秒，超過只記為「失敗」、不標記失效，網路較慢的正常貼文不會被誤判；注入腳本以 `MutationObserver` 在頁面渲染時立即檢查（兩次檢查至少間隔 80ms），不受背景分頁的計時器節流影響。
 - **分批寫回**：每處理 20 篇、按下暫停或佇列結束時才寫回一次，而且只寫這幾篇各自的紀錄：先讀取它們目前的內容，只覆蓋發文時間、內文、標籤與失效狀態等欄位，期間被刪除的貼文不會被寫回來，在 Threads 新存的貼文也不受影響。進行中只重繪該篇卡片與分類篇數，佇列結束後才更新清單篩選與標籤雲、作者雲。
+- **補抓圖片和影片**：每篇更新成功後，檢查圖片和影片是否已存齊，沒有存齊才下載。有檔案抓不到時，完成提示會寫出是幾篇。
 - **進度與中斷控制**：側欄「資料」下方即時顯示「更新中 (X/Y)」與進度條，右上角頂欄也會顯示「更新中 X/Y」；提供「**暫停／繼續**」與「**停止**」按鈕，暫停時進度條轉為琥珀色。
 - **失效標記與自動恢復**：
   - 若貼文被刪除、轉為私密或發生轉導（`redirected`），系統將自動標記為 `expired` 並記錄原因。
@@ -265,12 +297,12 @@ Popup 與控制面板都提供 6 種篩選與 6 種排序。
 
 ### 匯出與匯入
 
-- **三種匯出格式**：僅內嵌碼（貼進網頁用的 `.js` 檔）、精選格式（Threadfolio 精選貼文用）、完整備份（含時間、作者與內文）。三者皆會在有勾選項目時**僅匯出勾選的貼文**，未勾選時則匯出目前的篩選結果。控制面板在側欄「資料」的「匯出」選單，選單標題會寫出這次的範圍（「匯出已選取的 3 篇」或「匯出目前列表的 11 篇」）；Popup 在頁首「更多」選單，有勾選時選單的匯出標題會改為「匯出已選取的 N 篇」。
+- **七種匯出格式**：僅內嵌碼（貼進網頁用的 `.js` 檔）、精選格式（Threadfolio 精選貼文用）、完整備份（含時間、作者與內文）、JSON（給其他程式讀取）、Markdown（放進筆記軟體）、CSV（用試算表開啟），以及只在控制面板提供的「含圖片和影片」（存成資料夾）。全部都會在有勾選項目時**僅匯出勾選的貼文**，未勾選時則匯出目前的篩選結果。控制面板在側欄「資料」的「匯出」選單，選單標題會寫出這次的範圍（「匯出已選取的 3 篇」或「匯出目前列表的 11 篇」）；Popup 在頁首「更多」選單，有勾選時選單的匯出標題會改為「匯出已選取的 N 篇」。
 - **雙來源匯入**：Popup 在「更多」選單點「匯入…」後可選擇「選擇檔案」讀取 `.js`／`.json` 備份，或以「貼上內容」直接貼上匯出檔文字；控制面板則在側欄「資料」點「匯入」以檔案選擇器匯入。
 - **兩種匯入方式**：
   - **合併資料**（Merge）：以貼文代碼（儲存 key）比對，略過已存在的貼文，匯入檔內的重複項目也只保留一筆；新貼文依儲存時間（`savedAt`）排入清單。
   - **完全覆寫**（Overwrite）：清空現有資料庫，以匯入檔案內容完全取代；此模式必須再通過一次「確認完全覆寫」對話框才會執行。
-- **兩階段解析**：先以 `JSON.parse` 解析 `const posts = [...]`，失敗時改用正規表達式抽出每段內嵌碼，相容三種匯出格式與標準 JSON 備份。
+- **兩階段解析**：先以 `JSON.parse` 解析 `const posts = [...]`，失敗時改用正規表達式抽出每段內嵌碼，相容三種 `.js` 匯出與標準 JSON。Markdown 和 CSV 只供閱讀，不能匯入。
 
 各格式的檔名、欄位與範例見[匯出格式](#匯出格式)，解析流程見[匯入流程](#匯入流程)。
 
@@ -293,21 +325,21 @@ Popup 與控制面板都提供 6 種篩選與 6 種排序。
 
 ### 音效、背景音樂與視覺
 
-- **六種短音效**：豎琴與鋼琴，全部是 D 大調，連續操作時彼此和諧。
+- **六種短音效**：每個都是兩層疊起來的。一層是按壓、滑過這類觸感聲，讓人聽得出是哪個動作；另一層是馬林巴與弦樂撥奏的短音符，和背景音樂同調（C 大調／A 小調）。
 
   | 時機 | 檔案 | 聲音 | 長度 |
   | :--- | :--- | :--- | :--- |
-  | 在 Threads 儲存或更新貼文 | `sounds/save.ogg` | 豎琴 D–F♯–A–D 上行琶音 | 0.74 秒 |
-  | 複製內嵌碼（單篇、批次、預覽抽屜） | `sounds/copy.ogg` | 鋼琴 A 八度輕點 | 0.32 秒 |
-  | 刪除、批次刪除、清除全部（確認後） | `sounds/delete.ogg` | 豎琴 A→D 下行 | 0.42 秒 |
-  | 按「復原」還原成功 | `sounds/undo.ogg` | 豎琴 D→A 上行 | 0.36 秒 |
-  | 匯入、匯出成功，批次更新貼文資料完成 | `sounds/complete.ogg` | 豎琴 Dadd9 琶音接鋼琴和弦，尾端極輕的指鈸 | 1.12 秒 |
-  | 顯示錯誤提示、Threads 頁面儲存失敗 | `sounds/error.ogg` | 鋼琴低音 E→D♯ 小二度 | 0.42 秒 |
+  | 在 Threads 儲存或更新貼文 | `sounds/save.ogg` | 滑入後蓋上，馬林巴 E–G–C 上行 | 0.46 秒 |
+  | 複製內嵌碼（單篇、批次、預覽抽屜） | `sounds/copy.ogg` | 兩下輕點，第二下帶馬林巴高音 C | 0.17 秒 |
+  | 刪除、批次刪除、清除全部（確認後） | `sounds/delete.ogg` | 抽走再輕輕落下，撥奏 G→C 下行 | 0.32 秒 |
+  | 按「復原」還原成功 | `sounds/undo.ogg` | 倒著吸回再歸位，撥奏 C→G 上行 | 0.34 秒 |
+  | 匯入、匯出成功，批次更新貼文資料完成 | `sounds/complete.ogg` | 馬林巴 C–E–G 琶音，接 C 大三和弦與一聲確認 | 0.78 秒 |
+  | 顯示錯誤提示、Threads 頁面儲存失敗 | `sounds/error.ogg` | 兩下悶按，大提琴低音撥奏往下半音 | 0.34 秒 |
 
   使用者取消操作、批次更新被停止或寫回失敗時不播完成音效。音效預設開啟，可在控制面板右上角「設定」關閉，Popup 與 Threads 頁面共用同一個設定（`soundEffects`）；開啟時會先播一次儲存音效試聽。
-- **背景音樂**：`sounds/background-music.ogg`，2 分鐘可無縫循環的新古典鋼琴與弦樂（D 大調、64 BPM、32 小節：鋼琴主題、弦樂加入、主題高八度變奏加豎琴、收束後接回開頭）。只在控制面板播放，預設關閉（`backgroundMusic`）；開啟時 1.8 秒淡入，切到別的分頁會暫停、回來從暫停處淡入；瀏覽器尚未允許自動播放時，會在第一次點擊或按鍵後開始。
+- **背景音樂**：`sounds/background-music.ogg`，2 分鐘可無縫循環的輕爵士「貓步」（A 小調／C 大調、96 BPM、48 小節：馬林巴主題配半音下行的低音、撥奏加入、轉到 C 大調、只剩撥奏與顫音琴的安靜段、主題再現後接回開頭）。只在控制面板播放，預設關閉（`backgroundMusic`）；開啟時 1.8 秒淡入，切到別的分頁會暫停、回來從暫停處淡入；瀏覽器尚未允許自動播放時，會在第一次點擊或按鍵後開始。
 - **播放方式**：`sound.js` 以 Web Audio API 解碼並播放音效，每個檔案只下載與解碼一次；背景音樂用 `<audio>` 元素串流並循環播放，再接進 Web Audio 做淡入淡出，不必把整首解碼成 PCM 放在記憶體裡。Threads 頁面的 content script 只會取用 `save.ogg` 與 `error.ogg`，`manifest.json` 只對 Threads 網域開放這兩個檔案（`web_accessible_resources`）。
-- **音源來源與授權**：由小寶樂隊（XSXB-Band）本機編曲工作室以 CC0 授權的實錄採樣（立式鋼琴、豎琴、小提琴組、大提琴組、指鈸）編曲並渲染，再轉成 48kHz Ogg Opus（音效單聲道約 56 kbps、配樂立體聲約 96 kbps）；沒有使用音樂生成模型。
+- **音源來源與授權**：背景音樂與音效裡的音符，由小寶樂隊（XSXB-Band）本機編曲工作室以 CC0 授權的實錄採樣（馬林巴、小提琴組、大提琴組、低音提琴、顫音琴、鼓邊、沙鈴）編曲並渲染；音效的觸感聲由守拙音效（shouzhuo-sfx，MIT 授權）以程式合成，沒有使用錄音。混音後轉成 48kHz Ogg Opus（音效單聲道約 56 kbps、配樂立體聲約 96 kbps）；沒有使用音樂生成模型。
 - **視覺系統**：象牙白、墨黑、香檳金。主要按鈕、勾選框、開關與選中的分類用墨黑，選中的卡片、焦點外框、分頁底線、進度條與重點數字用香檳金，紅色只留給刪除、清除全部與失效標記；線條是 0.5px 髮絲線，圓角只用在按鈕、欄位（6px）與卡片、浮層（10px）。內文字型是 Geist 與 Noto Sans TC，程式碼是 Geist Mono，品牌名、標題與分類數字是 Playfair Display 與 Noto Serif TC（數字設為等高）。
 - **動態質感**：背景有緩慢流動的香檳金柔光（約 28 秒一個來回）；游標移動時有一圈柔光跟著走，滑過貼文卡片時卡片內也會亮起局部高光，卡片微微浮起；切換分類或搜尋時卡片依序淡入。光層在文字與卡片底下，不影響文字對比也不擋點擊，觸控操作不會觸發；系統要求減少動態時全部關閉。
 - **歡迎卡片**：控制面板側欄頂端依時段顯示「早安、午安、晚安、夜深了」，以及收藏總數與最近 7 天新增的篇數。
@@ -321,7 +353,9 @@ Popup 與控制面板都提供 6 種篩選與 6 種排序。
 | 操作目標 | 操作方式 |
 | :--- | :--- |
 | **開啟即時預覽** | 點卡片上的作者名稱或卡片空白處，預覽抽屜從右側滑出。 |
-| **切換預覽分頁** | 在抽屜上方點「內嵌預覽」或「原始碼與中繼資料」；內嵌卡片隨抽屜寬度縮放（最寬 560px），高度自動貼合貼文內容。 |
+| **切換預覽分頁** | 在抽屜上方點「內嵌預覽」「媒體」或「原始碼與中繼資料」；內嵌卡片隨抽屜寬度縮放（最寬 560px），高度自動貼合貼文內容。 |
+| **下載圖片或影片** | 在抽屜的「媒體」分頁，點檔案下方的「下載」。 |
+| **釋出空間** | 點右上角的「設定」，在「圖片和影片佔用的空間」刪除所有圖片或所有影片；貼文文字會保留，此動作無法復原。 |
 | **批次操作** | 勾選卡片左上角的核取方塊，或點列表頭的「全選」勾選目前篩選結果的全部貼文（包含尚未載入的卡片）；勾選後列表頭換成批次列，可使用「更新資料」「複製內嵌碼」「刪除」與「取消選取」。 |
 | **分類與篩選** | 點側欄頂端的分類格（全部、失效、無內文、無發文時間），或標籤雲、作者雲、卡片上的標籤；再點一次已選的標籤或作者即取消。標籤或作者超過 15 個時，點「全部 N 個…」展開。 |
 | **排序** | 在列表頭右側的排序選單切換 6 種排序規則；卡片上的時間會跟著顯示「儲存」或「發文」時間。 |
@@ -343,13 +377,19 @@ Popup 與控制面板都提供 6 種篩選與 6 種排序。
 
 ### 匯出格式
 
-三種匯出都以「目前的選取狀態」決定範圍：**有勾選貼文時僅匯出勾選項目**，未勾選時則匯出當前篩選與排序後的清單。匯出時會移除內嵌碼裡的 `<script>` 標籤，匯入時再補回 Threads 的 `embed.js`。
+所有匯出都以「目前的選取狀態」決定範圍：**有勾選貼文時僅匯出勾選項目**，未勾選時則匯出當前篩選與排序後的清單。匯出時會移除內嵌碼裡的 `<script>` 標籤，匯入時再補回 Threads 的 `embed.js`。
 
 | 格式 | 檔名 | 結構 | 適用情境與特點 |
 | :--- | :--- | :--- | :--- |
 | **僅內嵌碼**（Embed Only） | `threads-embed-codes-YYYY-MM-DD.js` | `const posts = ['<blockquote>...</blockquote>', ...];` | 給靜態網頁直接引用。每段內嵌碼以單引號字串輸出，反斜線與單引號都已跳脫。 |
 | **精選格式**（Featured Data） | `threads-featured-data-YYYY-MM-DD.js` | `const posts = [{ embedCode, postLink, author, content, tags, embeddable?, embeddableCheckedAt? }, ...];` | 給關聯專案 [Threadfolio](https://github.com/Scorpio-meow/Threadfolio-Example) 使用，`author` 會去除 `@` 前綴以便當作 key 或展示標籤。檢查過內嵌可用性的貼文才帶 `embeddable` 與 `embeddableCheckedAt`；網站只在 `embeddable === false` 且 iframe 載入失敗時改顯示「只限登入者觀看」的說明。 |
 | **完整備份**（Full Data） | `threads-full-data-YYYY-MM-DD.js` | `const posts = [{ embedCode, postLink, author, content, timestamp, timestampTitle, savedAt, tags, status, ... }, ...];` | 包含內文、時間、標籤、失效狀態與內嵌可用性（檢查過才有）等欄位，適用於跨裝置備份、資料遷移與災難還原。不含 `id`，匯入時會重新產生。 |
+| **JSON** | `threads-full-data-YYYY-MM-DD.json` | `[{ embedCode, postLink, author, content, ... }, ...]` | 欄位與完整備份相同，但不是 `.js` 檔，其他程式可以直接讀取，也能再匯入或貼上到 Popup。 |
+| **Markdown** | `threads-posts-YYYY-MM-DD.md` | 每篇一個二級標題（作者與發文時間），接著內文、標籤與貼文連結 | 適合 Obsidian、Notion 之類的筆記軟體。內文裡的 `*`、`#`、`[` 等符號會跳脫，不會變成格式。不能匯入。 |
+| **CSV 試算表** | `threads-posts-YYYY-MM-DD.csv` | 一篇一列：作者、內文、發文時間、儲存時間、標籤、狀態、貼文網址 | 帶 BOM，Excel 開啟時中文不會變成亂碼。開頭是 `=`、`+`、`-`、`@` 的內容會加上 `'`，避免被試算表當成公式。不能匯入。 |
+| **含圖片和影片** | `Threadkeep-YYYYMMDD-HHMMSS/` | 資料夾，內有 `posts.json` 與 `media/` | 只在控制面板提供。先選一個位置，每次匯出都建立新資料夾，不會蓋掉舊的。`posts.json` 的欄位與完整備份相同，另以 `media` 列出每篇對應的檔案；圖片和影片是可以直接打開的一般檔案，檔名為「作者\_貼文代碼\_順序」。`posts.json` 可以匯入，但只會匯入文字。 |
+
+Markdown 與 CSV 的時間是電腦的當地時間，其他格式保留 UTC 標準時間。「含圖片和影片」需要瀏覽器支援寫入資料夾（File System Access API）；Brave 預設關閉這項功能，會顯示提示。匯出途中請不要關閉控制面板，中途關閉時資料夾裡會只有一部分檔案。
 
 ### 匯出檔案範例
 
@@ -415,7 +455,7 @@ flowchart TD
 ```
 
 > [!NOTE]
-> `.json` 檔會直接以 `JSON.parse` 解析（支援純陣列或 `{ "savedArticles": [...] }` 包裝）；`.js` 檔與 Popup 貼上的文字則走上述兩階段管線。三種匯出格式中，「精選格式」與「完整備份」是標準 JSON，會在階段一解析；「僅內嵌碼」是單引號字串陣列，由階段二抽出每段帶有 `data-text-post-permalink` 的內嵌碼。擴充功能頁面的 CSP 禁止 `eval` 與 `new Function`，因此不以動態求值解析 JavaScript 物件寫法。匯入的內嵌碼在寫入前就會轉成「自動」主題。
+> `.json` 檔會直接以 `JSON.parse` 解析（支援純陣列或 `{ "savedArticles": [...] }` 包裝）；`.js` 檔與 Popup 貼上的文字則走上述兩階段管線；貼上的文字若以 `[` 或 `{` 開頭，會當成 JSON 解析。三種 `.js` 匯出中，「精選格式」與「完整備份」是標準 JSON，會在階段一解析；「僅內嵌碼」是單引號字串陣列，由階段二抽出每段帶有 `data-text-post-permalink` 的內嵌碼。擴充功能頁面的 CSP 禁止 `eval` 與 `new Function`，因此不以動態求值解析 JavaScript 物件寫法。匯入的內嵌碼在寫入前就會轉成「自動」主題。
 >
 > 寫入前會逐筆檢查：文字欄位必須是字串，`tags` 必須是字串陣列，`embeddable` 必須是 `true` 或 `false`；`postLink` 必須是 `https://` 開頭的 threads.com 或 threads.net 網址；有 `embedCode` 就必須有 `postLink`。檔案裡的 `embedCode` 不會照存，一律用 `postLink` 重新產生 Threads 官方內嵌碼，所以檔案裡被改過的 HTML 不會跟著存進來或隨匯出貼到網站上。只要有一筆不合格，整份檔案都不匯入，並提示是第幾筆的哪個欄位，避免格式錯誤的資料存進去後讓 Popup 與控制面板打不開。
 
@@ -446,8 +486,8 @@ flowchart TD
 | 權限項目 | 類型 | 用途與安全說明 |
 | :--- | :--- | :--- |
 | `storage` | API 權限 | 讀取與寫入本機 `chrome.storage.local` 資料庫。 |
-| `unlimitedStorage` | API 權限 | 解除 `chrome.storage.local` 的 10MB 配額，收藏數千篇貼文時不會寫入失敗；Chrome 安裝時不會因此顯示額外的權限警告。 |
-| `scripting` | API 權限 | 向背景載入的 Threads 分頁動態注入資訊擷取腳本。背景分頁本身用 `chrome.tabs` 建立與關閉，這不需要 `tabs` 權限；讀回分頁網址靠下方的 Threads 主機權限，所以只看得到 Threads 網域的網址。 |
+| `unlimitedStorage` | API 權限 | 解除 `chrome.storage.local` 的 10MB 配額，也讓 IndexedDB 裡的圖片和影片不受瀏覽器配額限制，收藏數千篇貼文時不會寫入失敗；Chrome 安裝時不會因此顯示額外的權限警告。 |
+| `scripting` | API 權限 | 向背景載入的 Threads 分頁動態注入資訊擷取腳本，並在儲存貼文時從該分頁讀出圖片和影片的網址。背景分頁本身用 `chrome.tabs` 建立與關閉，這不需要 `tabs` 權限；讀回分頁網址靠下方的 Threads 主機權限，所以只看得到 Threads 網域的網址。 |
 | `https://www.threads.com/*` | 主機權限 | 在標準 Threads 網域注入 Content Script 並讀取貼文內容。 |
 | `https://threads.com/*` | 主機權限 | 在非 www 前綴的 Threads 網域執行相同操作。 |
 | `https://www.threads.net/*` | 主機權限 | 支援透過 threads.net 網域載入即時預覽 Frame 與發文時間同步。 |
@@ -470,8 +510,10 @@ flowchart TD
 
 ## 常見問題
 
-### 點了「內嵌程式碼」，網頁上卻沒有出現儲存提示？
+### 看不到 Threadkeep 按鈕，或點了之後沒有出現儲存提示？
 
+- 剛安裝或更新擴充功能時，已經開著的 Threads 分頁要重新整理才會生效。
+- 如果 Threads 改版後按鈕不見了，仍可改用「分享」→「內嵌程式碼」儲存。
 - 請確認瀏覽器已登入 Threads 帳號。未登入時，Threads 官方對話框可能無法正確產生內嵌代碼。
 - 確認目前頁面網址是標準的 `threads.com` 或 `www.threads.com` 網域。
 - 若瀏覽器開發者主控台出現 `Extension context invalidated` 警告，這是 Chrome 重新載入擴充功能後的常見安全機制，重新整理對應的 Threads 網頁即可恢復運作。
@@ -498,7 +540,13 @@ flowchart TD
 ### 本機儲存空間有限制嗎？
 
 - `chrome.storage.local` 在多數 Chromium 瀏覽器中預設有 **10MB** 的配額；本擴充功能宣告 `unlimitedStorage` 權限解除這個上限，實際容量取決於磁碟空間。
+- 圖片和影片另外存在 IndexedDB，佔用的空間多得多：實測每張圖平均約 1 MB、每支影片約 3.5 MB，1000 篇大約 4 到 5 GB，實際依收藏內容而定。目前用量可在控制面板的「設定」查看，並可只刪圖片或只刪影片。
 - 若寫入仍然失敗，擴充功能會提示你。建議定期以「完整備份」格式匯出，並清除不需要的舊貼文。
+
+### 提示「圖片或影片沒有存到」怎麼辦？
+
+- 文字已經存好，只是有檔案下載失敗，通常是網路中斷。回到同一篇貼文，再點一次 Threadkeep 按鈕就會重試。
+- 貼文還在載入就按儲存時，影片可能還沒出現在頁面上。等影片顯示後再存一次，或在控制面板執行「更新貼文資料」。
 
 ### 不小心刪錯貼文或按到「清除全部」怎麼辦？
 
@@ -522,7 +570,7 @@ flowchart TD
 | 依賴套件 | 無 npm 套件；介面字型由 Google Fonts 載入 |
 | 介面樣式 | CSS `light-dark()` 色彩變數、Popover API、以 CSS Grid 實作的瀑布流 |
 | 音訊播放 | Web Audio API（`AudioContext`），音檔為 Ogg Opus |
-| 資料儲存 | 瀏覽器本機的 `chrome.storage.local`，以 `unlimitedStorage` 解除 10MB 配額 |
+| 資料儲存 | 文字在瀏覽器本機的 `chrome.storage.local`，圖片和影片在 IndexedDB；以 `unlimitedStorage` 解除配額 |
 | 安全規範 | 嚴格 CSP（Content Security Policy），沒有行內事件處理器 |
 | 相容平台 | Chrome、Edge 123 以上，以及 Brave、Opera、Arc 等 Chromium 瀏覽器 |
 | 建置流程 | 零編譯步驟，直接載入資料夾即可使用 |
@@ -531,35 +579,44 @@ flowchart TD
 
 ```text
 Threadkeep/
-├── manifest.json         # 擴充功能設定檔 (Manifest V3 權限與腳本規則)
-├── article-store.js      # 共用儲存層 (每篇一個 key、舊資料搬移、內嵌碼主題轉換、跨介面同步、標籤合併)
-├── theme.js              # 外觀設定 (跟隨系統／淺色／深色，Popup 與控制面板共用)
-├── ui.css                # 共用設計系統 (色彩與字型變數、按鈕、欄位、勾選框、開關、選單、對話框、提示、標籤、背景光)
-├── ui.js                 # 共用介面行為 (Popover 選單定位、游標光斑追蹤、提示與復原提示、焦點管理、對話框鍵盤操作)
-├── sound.js              # 音效與背景音樂播放 (Web Audio、偏好設定、分頁切換時停播)
-├── article-list.js       # Popup 與控制面板共用的清單邏輯 (搜尋、篩選、排序、時間格式、匯出、匯入解析)
-├── sounds/               # 音效與背景音樂 (Ogg Opus：save、copy、delete、undo、complete、error、background-music)
-├── content.js            # Content Script (DOM 監聽、對話框攔截、文本清洗、資料提取)
-├── styles.css            # 注入至 Threads 網頁的通知提示樣式
-├── popup.html            # 瀏覽器工具列彈出視窗 HTML
-├── popup.css             # 彈出視窗版面 (頁首、工具列、單欄卡片)
-├── popup.js              # 彈出視窗控制邏輯 (搜尋、排序、篩選、更多選單、頁內 Modal、匯出、匯入)
-├── dashboard.html        # 控制面板 HTML (側欄、瀑布流清單、預覽抽屜、設定與匯出選單)
-├── dashboard.css         # 控制面板版面 (側欄分類格與標籤雲、瀑布流卡片、預覽抽屜、響應式)
-├── dashboard.js          # 控制面板控制邏輯 (篩選導覽、瀑布流排版、預覽抽屜、循序佇列、批次處理、復原機制)
-├── icons/                # 擴充功能圖示 (16、32、48、128 px)
-├── images/               # 吉祥物圖 (mascot-320.webp，空狀態、歡迎卡片與預覽載入中)
-├── tests/                # 單元測試 (node:test 格式，以 bun test tests/ 執行)
-├── docs/                 # GitHub Pages 介紹頁 (index.html、互動清洗示範、介面截圖與 assets/video/ 操作示範影片)
-├── llms.txt              # 給 AI 代理與 RAG 檢索的結構化摘要
-├── README.md             # 專案說明文件 (本檔案)
-├── CHANGELOG.md          # 版本更新紀錄 (Keep a Changelog 格式)
-├── CONTRIBUTING.md       # 貢獻指南
-├── CODE_OF_CONDUCT.md    # 貢獻者行為準則
-├── SECURITY.md           # 安全政策與漏洞回報方式
-├── ACCESSIBILITY.md      # 無障礙聲明
-├── LICENSE               # MIT 授權條款
-└── .github/              # Issue 範本 (ISSUE_TEMPLATE/) 與 Pull Request 範本
+├── manifest.json             # 擴充功能設定檔 (Manifest V3 權限與腳本規則)
+├── src/
+│   ├── background/           # 背景程式
+│   │   ├── background.js     # 背景程式 (讀出圖片與影片網址、下載、交給 media-store.js 寫入)
+│   │   └── mp4-merge.js      # 把畫面檔與聲音檔合併成一個 mp4 (不重新壓縮)
+│   ├── content/              # 在 Threads 網頁上執行
+│   │   ├── content.js        # Content Script (DOM 監聽、對話框攔截、文本清洗、資料提取)
+│   │   └── styles.css        # 注入至 Threads 網頁的儲存按鈕與通知提示樣式
+│   ├── dashboard/            # 控制面板
+│   │   ├── dashboard.html    # 控制面板 HTML (側欄、瀑布流清單、預覽抽屜、設定與匯出選單)
+│   │   ├── dashboard.css     # 控制面板版面 (側欄分類格與標籤雲、瀑布流卡片、預覽抽屜、響應式)
+│   │   └── dashboard.js      # 控制面板控制邏輯 (篩選導覽、瀑布流排版、預覽抽屜、循序佇列、批次處理、復原機制)
+│   ├── popup/                # 工具列彈出視窗
+│   │   ├── popup.html        # 瀏覽器工具列彈出視窗 HTML
+│   │   ├── popup.css         # 彈出視窗版面 (頁首、工具列、單欄卡片)
+│   │   └── popup.js          # 彈出視窗控制邏輯 (搜尋、排序、篩選、更多選單、頁內 Modal、匯出、匯入)
+│   └── shared/               # 各介面共用
+│       ├── article-store.js  # 共用儲存層 (每篇一個 key、舊資料搬移、內嵌碼主題轉換、跨介面同步、標籤合併)
+│       ├── article-list.js   # Popup 與控制面板共用的清單邏輯 (搜尋、篩選、排序、時間格式、匯出、匯入解析)
+│       ├── media-store.js    # 圖片與影片的 IndexedDB 存取 (讀寫、用量、刪除、清理)
+│       ├── sound.js          # 音效與背景音樂播放 (Web Audio、偏好設定、分頁切換時停播)
+│       ├── theme.js          # 外觀設定 (跟隨系統／淺色／深色，Popup 與控制面板共用)
+│       ├── ui.css            # 共用設計系統 (色彩與字型變數、按鈕、欄位、勾選框、開關、選單、對話框、提示、標籤、背景光)
+│       └── ui.js             # 共用介面行為 (Popover 選單定位、游標光斑追蹤、提示與復原提示、焦點管理、對話框鍵盤操作)
+├── icons/                    # 擴充功能圖示 (16、32、48、128 px)
+├── images/                   # 吉祥物圖 (mascot-320.webp，空狀態、歡迎卡片與預覽載入中)
+├── sounds/                   # 音效與背景音樂 (Ogg Opus：save、copy、delete、undo、complete、error、background-music)
+├── tests/                    # 單元測試 (node:test 格式，以 bun test tests/ 執行)
+├── docs/                     # GitHub Pages 介紹頁 (index.html、互動清洗示範、介面截圖與 assets/video/ 操作示範影片)
+├── .github/                  # 自動測試與發布流程 (workflows/)、Dependabot 設定、Issue 範本 (ISSUE_TEMPLATE/) 與 Pull Request 範本
+│   ├── CONTRIBUTING.md       # 貢獻指南
+│   ├── CODE_OF_CONDUCT.md    # 貢獻者行為準則
+│   └── SECURITY.md           # 安全政策與漏洞回報方式
+├── README.md                 # 專案說明文件 (本檔案)
+├── CHANGELOG.md              # 版本更新紀錄 (Keep a Changelog 格式)
+├── ACCESSIBILITY.md          # 無障礙聲明
+├── llms.txt                  # 給 AI 代理與 RAG 檢索的結構化摘要
+└── LICENSE                   # MIT 授權條款
 ```
 
 ### 檔案職責
@@ -567,17 +624,20 @@ Threadkeep/
 | 檔案 | 層級 | 主要職責與實作內容 |
 | :--- | :--- | :--- |
 | `manifest.json` | 設定層 | 聲明 Manifest V3 規格、最低 Chrome 版本（123）、儲存與腳本注入權限、主機比對規則、CSP 配置，以及只對 Threads 網域開放的兩個音效檔。 |
-| `article-store.js` | 儲存層 | 由 content script、Popup 與控制面板共用：決定每篇貼文的儲存 key、搬移舊版 `savedArticles` 陣列、逐篇讀寫與刪除、合併批次更新欄位、把 `chrome.storage.onChanged` 的逐篇變動套用到清單，以及不分大小寫合併標籤統計（`getTagGroups`）。另外存放外觀與聲音設定的儲存 key（`THEME_PREFERENCE_KEY`、`SOUND_EFFECTS_KEY`、`BACKGROUND_MUSIC_KEY`），內嵌可用性檢查的共用函式（`getThreadsEmbedPath`、`checkEmbeddable`、`applyEmbeddableResult`、`pickEmbeddableFields`），把內嵌碼改為「自動」主題的 `applyEmbedTheme`、`withEmbedTheme`，以及只接受 Threads 網址的 `isThreadsPostLink`、用貼文網址產生官方內嵌碼的 `buildThreadsEmbedCode`（網址先經 `escapeHtml` 跳脫）與開啟時重新產生已存內嵌碼的 `rebuildStoredEmbedCodes`。 |
-| `theme.js` | 外觀層 | 由 Popup 與控制面板在 `<head>` 載入：先以 `localStorage` 的快取立即套用 `data-theme`，避免載入時閃爍，再讀取 `chrome.storage.local` 的 `themePreference` 並同步各頁面；控制面板「設定」選單裡的「外觀」也由它處理。介面字型的樣式表也由它在第一個畫面繪出後才以 `<link>` 插入：放在 `ui.css` 的 `@import`，或在 `<head>` 解析期間就插入，都會擋住第一次繪製，連不上字型主機時 Popup 會空白十幾秒。字型下載完成後才換上，在那之前先用系統字型。 |
-| `ui.css` | 設計系統層 | Popup 與控制面板共用：以 `light-dark()` 定義的色彩、字型、字級、圓角與動態變數，按鈕、欄位、勾選框、開關、Popover 選單、對話框、提示、標籤與空狀態等元件，背景流動光與游標光斑，以及減少動態與高對比模式的降級。 |
-| `ui.js` | 共用介面行為 | `setupMenus` 依觸發按鈕位置擺放 Popover 選單（下方放不下就翻到上方）、點選項目後關閉、視窗縮放時收合；`setupAmbientLight` 以 `requestAnimationFrame` 節流追蹤游標，只在 `.pointer-glow` 光斑元素與滑過的卡片上更新位置，不讓整頁重算樣式。另外提供兩頁共用的提示（`showToast`）、可復原提示（`showUndoToast`，支援逾時才執行的 `onExpire`）、螢幕報讀播報、卡片焦點保存與還原，以及對話框的 Esc 與 Tab 循環。 |
-| `article-list.js` | 清單邏輯層 | 由 Popup 與控制面板共用：搜尋文字快取與篩選（`filterArticles`）、排序（`sortArticleList`）、相對與完整時間格式、卡片的無障礙標籤、三種匯出格式、`.js`／`.json` 匯入解析與合併去重。 |
-| `sound.js` | 聲音層 | 由 Popup、控制面板與 content script 共用：讀取 `soundEffects`／`backgroundMusic` 設定並跟著 `chrome.storage.onChanged` 同步，以 Web Audio API 解碼與播放 `sounds/` 裡的音檔（`playSound`），控制面板的背景音樂開關、淡入淡出與分頁切換時停播（`setupBackgroundMusic`、`setupSoundSwitches`）。 |
-| `sounds/` | 音訊資源層 | 六個短音效與一段 2 分鐘背景音樂（Ogg Opus），由小寶樂隊本機工作室以 CC0 採樣編曲渲染。 |
-| `content.js` | 注入腳本層 | 監聽 Threads DOM 變化、攔截內嵌對話框、頂層排版提取與正規表達式文本清洗，儲存前把內嵌碼轉成「自動」主題，並在 Threads 頁面顯示儲存結果通知與播放儲存／錯誤音效、儲存後於背景檢查內嵌可用性；在預覽用的 `/embed` iframe 裡則改為回報卡片高度與載入錯誤給控制面板。 |
-| `styles.css` | 注入樣式層 | 定義顯示於 Threads 頁面的儲存成功／失敗浮動通知外觀（墨黑底加香檳金細框）、進場動畫、`prefers-reduced-motion` 降級，以及深色與高對比模式樣式。 |
-| `popup.html`／`popup.js` | 快速檢視層 | 480×600px 的工具列快速面板，支援即時關鍵字查詢、6 種分類、6 種排序、單篇維護、「更多」選單匯出匯入、頁內確認／匯入 Modal 與音效。 |
-| `dashboard.html`／`dashboard.js` | 完整管理層 | 全螢幕控制面板，提供側欄分類格與標籤／作者雲、瀑布流卡片、預覽抽屜、批次管理、背景更新佇列、可復原的刪除操作、設定選單與背景音樂。 |
+| `src/shared/article-store.js` | 儲存層 | 由 content script、Popup 與控制面板共用：決定每篇貼文的儲存 key、搬移舊版 `savedArticles` 陣列、逐篇讀寫與刪除、合併批次更新欄位、把 `chrome.storage.onChanged` 的逐篇變動套用到清單，以及不分大小寫合併標籤統計（`getTagGroups`）。另外存放外觀與聲音設定的儲存 key（`THEME_PREFERENCE_KEY`、`SOUND_EFFECTS_KEY`、`BACKGROUND_MUSIC_KEY`），內嵌可用性檢查的共用函式（`getThreadsEmbedPath`、`checkEmbeddable`、`applyEmbeddableResult`、`pickEmbeddableFields`），把內嵌碼改為「自動」主題的 `applyEmbedTheme`、`withEmbedTheme`，以及只接受 Threads 網址的 `isThreadsPostLink`、用貼文網址產生官方內嵌碼的 `buildThreadsEmbedCode`（網址先經 `escapeHtml` 跳脫）與開啟時重新產生已存內嵌碼的 `rebuildStoredEmbedCodes`。 |
+| `src/background/background.js` | 背景層 | Service worker。收到 `save-media` 訊息後，以 `chrome.scripting.executeScript`（`world: 'MAIN'`）在 Threads 分頁執行 `collectPostMedia`，讀出這篇貼文的圖片與影片網址，再由背景下載。只接受 `https` 且主機為 `cdninstagram.com` 或 `fbcdn.net` 的網址；同一篇同時只處理一次；下載途中貼文被刪除就停止寫入。瀏覽器啟動時清理沒有對應貼文的檔案。 |
+| `src/shared/media-store.js` | 媒體儲存層 | 由背景程式、Popup 與控制面板共用：IndexedDB `threadkeep-media` 的讀寫、逐篇刪除、依類型刪除、用量統計，以及清理沒有對應貼文的檔案（`discardOrphanMedia`）。 |
+| `src/background/mp4-merge.js` | 媒體處理層 | `mergeMp4Tracks` 把 Threads 分開提供的畫面與聲音（fragmented MP4）合併成一個檔案：重建 `moov`、依時間交錯排列片段並重新編號，影音資料原封不動。 |
+| `src/shared/theme.js` | 外觀層 | 由 Popup 與控制面板在 `<head>` 載入：先以 `localStorage` 的快取立即套用 `data-theme`，避免載入時閃爍，再讀取 `chrome.storage.local` 的 `themePreference` 並同步各頁面；控制面板「設定」選單裡的「外觀」也由它處理。介面字型的樣式表也由它在第一個畫面繪出後才以 `<link>` 插入：放在 `ui.css` 的 `@import`，或在 `<head>` 解析期間就插入，都會擋住第一次繪製，連不上字型主機時 Popup 會空白十幾秒。字型下載完成後才換上，在那之前先用系統字型。 |
+| `src/shared/ui.css` | 設計系統層 | Popup 與控制面板共用：以 `light-dark()` 定義的色彩、字型、字級、圓角與動態變數，按鈕、欄位、勾選框、開關、Popover 選單、對話框、提示、標籤與空狀態等元件，背景流動光與游標光斑，以及減少動態與高對比模式的降級。 |
+| `src/shared/ui.js` | 共用介面行為 | `setupMenus` 依觸發按鈕位置擺放 Popover 選單（下方放不下就翻到上方）、點選項目後關閉、視窗縮放時收合；`setupAmbientLight` 以 `requestAnimationFrame` 節流追蹤游標，只在 `.pointer-glow` 光斑元素與滑過的卡片上更新位置，不讓整頁重算樣式。另外提供兩頁共用的提示（`showToast`）、可復原提示（`showUndoToast`，支援逾時才執行的 `onExpire`）、螢幕報讀播報、卡片焦點保存與還原，以及對話框的 Esc 與 Tab 循環。 |
+| `src/shared/article-list.js` | 清單邏輯層 | 由 Popup 與控制面板共用：搜尋文字快取與篩選（`filterArticles`）、排序（`sortArticleList`）、相對與完整時間格式、卡片的無障礙標籤、六種文字匯出格式、`.js`／`.json` 匯入解析與合併去重。 |
+| `src/shared/sound.js` | 聲音層 | 由 Popup、控制面板與 content script 共用：讀取 `soundEffects`／`backgroundMusic` 設定並跟著 `chrome.storage.onChanged` 同步，以 Web Audio API 解碼與播放 `sounds/` 裡的音檔（`playSound`），控制面板的背景音樂開關、淡入淡出與分頁切換時停播（`setupBackgroundMusic`、`setupSoundSwitches`）。 |
+| `sounds/` | 音訊資源層 | 六個短音效與一段 2 分鐘背景音樂（Ogg Opus），以 CC0 採樣編曲，音效另疊程式合成的觸感聲。 |
+| `src/content/content.js` | 注入腳本層 | 監聽 Threads DOM 變化、在貼文下方加上儲存按鈕、攔截內嵌對話框、頂層排版提取與正規表達式文本清洗，儲存前把內嵌碼轉成「自動」主題，儲存後通知背景程式抓圖片和影片，並在 Threads 頁面顯示儲存結果通知與播放儲存／錯誤音效、儲存後於背景檢查內嵌可用性；在預覽用的 `/embed` iframe 裡則改為回報卡片高度與載入錯誤給控制面板。 |
+| `src/content/styles.css` | 注入樣式層 | 定義 Threads 貼文下方的儲存按鈕（未儲存／已儲存、淺色／深色），以及儲存成功／失敗浮動通知外觀（墨黑底加香檳金細框）、進場動畫、`prefers-reduced-motion` 降級，以及深色與高對比模式樣式。 |
+| `src/popup/popup.html`／`src/popup/popup.js` | 快速檢視層 | 480×600px 的工具列快速面板，支援即時關鍵字查詢、6 種分類、6 種排序、單篇維護、「更多」選單匯出匯入、頁內確認／匯入 Modal 與音效。 |
+| `src/dashboard/dashboard.html`／`src/dashboard/dashboard.js` | 完整管理層 | 全螢幕控制面板，提供側欄分類格與標籤／作者雲、瀑布流卡片、預覽抽屜、批次管理、背景更新佇列、可復原的刪除操作、設定選單與背景音樂。 |
 | `llms.txt` | 規範說明層 | 給 AI 代理與 RAG 檢索系統快速索引的結構化摘要（英文）。 |
 | `README.md` | 完整文檔層 | 專案主要說明文件，包含使用說明、系統架構、演算法剖析、資料 Schema 與常見問題。 |
 | `CHANGELOG.md` | 完整文檔層 | 各版本的新增、改善、修正與移除項目，格式遵循 Keep a Changelog。 |
@@ -591,16 +651,25 @@ Threadkeep/
 flowchart TD
     subgraph ClientThreadsPage["Threads 網頁前端 (Content Script Scope)"]
         A["Threads 貼文 DOM 結構"] -->|"使用者點擊「分享」→「內嵌程式碼」"| B["官方嵌入對話框 (Role Dialog)"]
+        A -->|"使用者點擊 Threadkeep 按鈕"| SP["savePost"]
+        SP -->|"buildThreadsEmbedCode (貼文網址)"| D2
         C["MutationObserver 監聽器"] -->|"自動捕獲對話框開啟"| B
         B -->|"提取 input/textarea 內容"| D["嵌入碼權重計分演算法 (Embed Scorer)"]
         D -->|"applyEmbedTheme"| D2["「自動」主題內嵌碼 (data-theme=auto)"]
         A -->|"定位頂層文字容器"| E["頂層文字容器排版擷取器"]
         E -->|"過濾 UI/時間雜訊 (44 條 Regex)"| F["純淨內文與中繼資料"]
-        D2 & F -->|"組合資料物件"| G["saveArticleFromEmbedDialog"]
+        D2 & F -->|"buildArticleData 組合資料物件"| G["saveArticle"]
     end
 
     subgraph LocalDatabase["本機安全儲存 (Storage Scope)"]
         G -->|"safeStorageSet (防例外寫入)"| H[("chrome.storage.local<br/>post:貼文代碼，每篇一筆")]
+        MS[("IndexedDB threadkeep-media<br/>圖片與影片，每個檔案一筆")]
+    end
+
+    subgraph MediaWorker["背景程式 (background.js)"]
+        G -->|"save-media 訊息"| MW["collectPostMedia 讀出網址"]
+        MW --> MD["下載原圖與最高畫質影片"]
+        MD -->|"mergeMp4Tracks 合併影音"| MS
     end
 
     subgraph PopupView["Popup 彈出面板 (480×600px)"]
@@ -614,7 +683,8 @@ flowchart TD
         L --> M["側欄：分類格 / 標籤雲 / 作者雲 / 資料按鈕"]
         L --> N["瀑布流卡片清單與批次列"]
         L --> O["預覽抽屜 (Live Preview Drawer)"]
-        O --> P["官方 Frame 預覽 / 原始碼中繼資料雙分頁"]
+        O --> P["官方 Frame 預覽 / 媒體 / 原始碼與中繼資料"]
+        MS -->|"getPostMedia"| P
     end
 
     subgraph BackgroundQueue["背景循序更新佇列"]
@@ -625,6 +695,7 @@ flowchart TD
         T -->|"正常 (Active)"| U["更新發文時間與內容"]
         T -->|"異常 (Expired)"| V["標記失效狀態與原因"]
         U & V -->|"回寫儲存"| H
+        U -->|"save-media 訊息 (只補缺少的)"| MW
         T -->|"佇列結束或發生錯誤"| W["chrome.tabs.remove (關閉工作分頁)"]
     end
 ```
@@ -996,6 +1067,22 @@ interface SavedArticle {
 | `embeddable` | `boolean` | 不帶 Cookie 時 Threads 是否提供內嵌卡片：`/embed` 回 HTTP 500 為 `false`，回 200 且含 `.Embed` 為 `true`；從未得出結論時不存在，之後的檢查沒有結論時保留上次的值。 |
 | `embeddableCheckedAt` | `string` | 最後一次得出 `embeddable` 結論的時間（ISO 8601）。 |
 
+#### 圖片與影片
+
+每個檔案是 IndexedDB 資料庫 `threadkeep-media` 裡 `files` 的一筆紀錄，主鍵是 `[postKey, position]`：
+
+| 欄位 | 型別 | 說明 |
+| :--- | :--- | :--- |
+| `postKey` | `string` | 所屬貼文的儲存 key，例如 `post:DezKX7tE_q9`。 |
+| `position` | `number` | 在貼文中的順序，從 0 開始。 |
+| `type` | `'image' \| 'video'` | 檔案類型。 |
+| `blob` | `Blob` | 檔案本身。 |
+| `size` | `number` | 位元組數，用於統計用量。 |
+| `width`、`height` | `number` | 圖片的像素尺寸；影片沒有這兩個欄位，播放時才讀取。 |
+| `savedAt` | `string` | 存下檔案的時間（ISO 8601）。 |
+
+圖片和影片不放進 `chrome.storage.local`，因為 Popup 與控制面板開啟時會一次讀取裡面的全部資料。
+
 #### 版本相容與舊資料
 
 > [!NOTE]
@@ -1018,7 +1105,7 @@ interface SavedArticle {
 
 ## 參與開發
 
-歡迎協助改進本專案！有任何建議或發現 Bug，請提交 Issue 或 Pull Request。回報問題、手動測試清單、Commit 與 PR 流程請見 [CONTRIBUTING.md](./CONTRIBUTING.md)。
+歡迎協助改進本專案！有任何建議或發現 Bug，請提交 Issue 或 Pull Request。回報問題、手動測試清單、Commit 與 PR 流程請見 [CONTRIBUTING.md](./.github/CONTRIBUTING.md)。
 
 ### 開發流程
 
@@ -1028,7 +1115,9 @@ interface SavedArticle {
 git clone https://github.com/Scorpio-meow/Threadkeep.git
 ```
 
-複製後在擴充功能頁面以「載入未封裝項目」載入專案根目錄，即可開始偵錯與開發（步驟同[安裝擴充功能](#安裝擴充功能)）。修改各檔案後的生效方式見 [CONTRIBUTING.md 的開發環境](./CONTRIBUTING.md#開發環境)。
+複製後在擴充功能頁面以「載入未封裝項目」載入專案根目錄，即可開始偵錯與開發（步驟同[安裝擴充功能](#安裝擴充功能)）。修改各檔案後的生效方式見 [CONTRIBUTING.md 的開發環境](./.github/CONTRIBUTING.md#開發環境)。
+
+送出 Pull Request 或推送到 `main` 時，GitHub Actions 會自動執行測試並打包安裝檔；推送版本標籤（例如 `v2.11.0`）時會再建立 Release。步驟見 [CONTRIBUTING.md 的發布新版本](./.github/CONTRIBUTING.md#發布新版本)。
 
 ### 開發注意事項與架構規範
 
@@ -1048,14 +1137,14 @@ git clone https://github.com/Scorpio-meow/Threadkeep.git
 | 文件 | 內容 |
 | :--- | :--- |
 | [CHANGELOG.md](./CHANGELOG.md) | 各版本的新增、改善、修正與移除項目，格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-TW/1.0.0/) |
-| [CONTRIBUTING.md](./CONTRIBUTING.md) | 回報問題、開發環境、手動測試清單、Commit 與 PR 流程 |
-| [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) | 社群行為準則與檢舉方式 |
-| [SECURITY.md](./SECURITY.md) | 支援版本、私密漏洞回報管道與回報範圍 |
+| [CONTRIBUTING.md](./.github/CONTRIBUTING.md) | 回報問題、開發環境、手動測試清單、Commit 與 PR 流程 |
+| [CODE_OF_CONDUCT.md](./.github/CODE_OF_CONDUCT.md) | 社群行為準則與檢舉方式 |
+| [SECURITY.md](./.github/SECURITY.md) | 支援版本、私密漏洞回報管道與回報範圍 |
 | [ACCESSIBILITY.md](./ACCESSIBILITY.md) | 無障礙目標、已知限制與障礙回報方式 |
 | [llms.txt](./llms.txt) | 給 AI 代理、LLM 檢索工具與 RAG 索引系統的結構化摘要（英文），包含核心模組路徑、資料模型、核心演算法與關聯專案資訊 |
 | [介紹頁](https://scorpio-meow.github.io/Threadkeep/) | 功能導覽、互動清洗示範與安裝教學 |
 
-目前版本是 **2.10.0**：Popup 的刪除與「清除全部」改成提示消失後才真的刪除，控制面板資料變動時不再跳回頂端，匯入前逐筆檢查資料格式，並拿掉 `tabs` 權限；存檔路徑也改成 Threads 現在的「分享」→「內嵌程式碼」。2.9.0 起，存下的內嵌碼改用 Threads 內嵌對話框的「自動」主題。完整內容見 [CHANGELOG.md](./CHANGELOG.md#2100---2026-12-06)。
+目前版本是 **2.11.0**：Threads 每篇貼文旁多一顆 Threadkeep 按鈕，點一下就存；儲存時一併存下原圖和最高畫質影片，可在控制面板的「媒體」分頁查看；匯出多了「含圖片和影片」、JSON、Markdown 與 CSV；短音效與背景音樂全部重做。完整內容見 [CHANGELOG.md](./CHANGELOG.md#2110---2026-12-27)。
 
 ---
 

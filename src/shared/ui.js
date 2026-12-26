@@ -42,7 +42,8 @@ function placeMenu(menu, trigger) {
   const below = rect.bottom + MENU_GAP_PX;
   const above = rect.top - MENU_GAP_PX - height;
   const fitsBelow = below + height <= window.innerHeight - MENU_VIEWPORT_MARGIN_PX;
-  const top = fitsBelow || above < MENU_VIEWPORT_MARGIN_PX ? below : above;
+  const lowestTop = window.innerHeight - height - MENU_VIEWPORT_MARGIN_PX;
+  const top = fitsBelow ? below : Math.max(MENU_VIEWPORT_MARGIN_PX, above < MENU_VIEWPORT_MARGIN_PX ? lowestTop : above);
   menu.style.left = `${left}px`;
   menu.style.top = `${top}px`;
 }

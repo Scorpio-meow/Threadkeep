@@ -4,18 +4,18 @@
 <head>
   <meta charset="UTF-8">
   <meta name="color-scheme" content="light dark">
-  <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/icon-32.png">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Threadkeep</title>
-  <link rel="stylesheet" href="ui.css">
+  <link rel="stylesheet" href="/src/shared/ui.css">
   <link rel="stylesheet" href="popup.css">
-  <script src="theme.js"></script>
+  <script src="/src/shared/theme.js"></script>
 </head>
 
 <body>
   <header class="popup-header">
     <div class="popup-title">
-      <img class="popup-mark" src="icons/icon-32.png" alt="" width="24" height="24">
+      <img class="popup-mark" src="/icons/icon-32.png" alt="" width="24" height="24">
       <h1>已儲存的貼文 <span class="popup-total num" id="totalCount">0</span></h1>
     </div>
     <div class="popup-header-actions">
@@ -56,6 +56,27 @@
         <span class="menu-item-text">
           <span id="exportFullBtnTitle"><span class="sr-only">匯出：</span>完整備份</span>
           <span class="menu-item-hint" id="exportFullBtnHint">含時間、作者與內文</span>
+        </span>
+      </button>
+      <button class="menu-item" id="exportJsonBtn" type="button" aria-labelledby="exportJsonBtnTitle"
+        aria-describedby="exportJsonBtnHint">
+        <span class="menu-item-text">
+          <span id="exportJsonBtnTitle"><span class="sr-only">匯出：</span>JSON</span>
+          <span class="menu-item-hint" id="exportJsonBtnHint">欄位同完整備份，給其他程式讀取</span>
+        </span>
+      </button>
+      <button class="menu-item" id="exportMarkdownBtn" type="button" aria-labelledby="exportMarkdownBtnTitle"
+        aria-describedby="exportMarkdownBtnHint">
+        <span class="menu-item-text">
+          <span id="exportMarkdownBtnTitle"><span class="sr-only">匯出：</span>Markdown</span>
+          <span class="menu-item-hint" id="exportMarkdownBtnHint">好讀的筆記，放進筆記軟體</span>
+        </span>
+      </button>
+      <button class="menu-item" id="exportCsvBtn" type="button" aria-labelledby="exportCsvBtnTitle"
+        aria-describedby="exportCsvBtnHint">
+        <span class="menu-item-text">
+          <span id="exportCsvBtnTitle"><span class="sr-only">匯出：</span>CSV 試算表</span>
+          <span class="menu-item-hint" id="exportCsvBtnHint">用 Excel 或 Google 試算表開啟</span>
         </span>
       </button>
       <div class="menu-sep"></div>
@@ -119,9 +140,9 @@
       <h2 class="sr-only" id="articleListHeading" tabindex="-1">貼文列表</h2>
       <div class="article-list" id="articlesContainer">
         <div class="empty-state">
-          <img class="empty-mascot" src="images/mascot-320.webp" alt="" width="320" height="334">
+          <img class="empty-mascot" src="/images/mascot-320.webp" alt="" width="320" height="334">
           <p class="empty-title">尚未儲存任何貼文</p>
-          <p class="empty-description">在 Threads 貼文下方點「分享」→「內嵌程式碼」</p>
+          <p class="empty-description">在 Threads 貼文下方，點書籤旁的收納盒按鈕</p>
         </div>
       </div>
       <div class="load-more-container" id="loadMoreContainer"></div>
@@ -242,10 +263,11 @@
   <div class="toast-container" id="toastContainer" role="status" aria-live="polite" aria-atomic="false"></div>
   <div class="sr-only" id="liveStatus" role="status" aria-live="polite" aria-atomic="true"></div>
   <input type="file" id="importFileInput" accept=".js,.json" class="is-hidden" title="匯入資料檔案">
-  <script src="article-store.js"></script>
-  <script src="ui.js"></script>
-  <script src="sound.js"></script>
-  <script src="article-list.js"></script>
+  <script src="/src/shared/article-store.js"></script>
+  <script src="/src/shared/media-store.js"></script>
+  <script src="/src/shared/ui.js"></script>
+  <script src="/src/shared/sound.js"></script>
+  <script src="/src/shared/article-list.js"></script>
   <script src="popup.js"></script>
 </body>
 

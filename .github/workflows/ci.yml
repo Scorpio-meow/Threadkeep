@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: 測試與打包
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 取得原始碼
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: 安裝 Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.5.0
+
+      - name: 執行測試
+        run: bun test tests/
+
+      - name: 打包擴充功能
+        run: |
+          version=$(jq -r .version manifest.json)
+          git archive --format=zip --output="Threadkeep-$version.zip" HEAD . \
+            ':(exclude).github' ':(exclude).gitignore' ':(exclude)docs' ':(exclude)tests' \
+            ':(exclude,glob)*.md' ':(exclude)llms.txt'
+
+      - name: 上傳安裝檔
+        uses: actions/upload-artifact@v7
+        with:
+          name: Threadkeep
+          path: Threadkeep-*.zip
+          if-no-files-found: error

@@ -136,12 +136,13 @@ function init() {
   }
   window.__threadsSaverListening = true;
   document.addEventListener('click', handleEmbedTriggerClick, true);
-  const observer = new MutationObserver(scheduleEmbedDialogCheck);
+  const observer = new MutationObserver(schedulePageCheck);
   observer.observe(document.body, {
     childList: true,
     subtree: true
   });
-  scheduleEmbedDialogCheck();
+  schedulePageCheck();
+  trackSavedState();
   void trackThemePreference();
 }
 async function trackThemePreference() {
@@ -535,19 +536,124 @@ async function saveArticleFromEmbedDialog(dialog, context = {}) {
   if (!finalAuthor) {
     finalAuthor = extractAuthorNameFromPostLink(postLink);
   }
+  await saveArticle(
+    buildArticleData({ postLink, embedCode, content: finalContent, author: finalAuthor, postElement }),
+    { saved: '內嵌程式碼已儲存', updated: '內嵌程式碼已更新' }
+  );
+}
+function buildArticleData({ postLink, embedCode, content, author, postElement }) {
   const timestampData = extractPostTimestampFromElement(postElement);
-  const articleData = {
+  return {
     id: `embed_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
     postLink,
     embedCode,
     timestamp: timestampData.timestamp || new Date().toISOString(),
     timestampTitle: timestampData.timestampTitle || '',
     savedAt: new Date().toISOString(),
-    content: finalContent,
-    author: finalAuthor || '未知作者',
-    tags: extractTags(finalContent, postElement)
+    content,
+    author: author || '未知作者',
+    tags: extractTags(content, postElement)
   };
-  await saveArticle(articleData, null);
+}
+const SAVE_BUTTON_CLASS = 'threads-save-button';
+const ACTION_ROW_MIN_BUTTONS = 4;
+const SAVE_BUTTON_ICON = `
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M3.5 4h17v4.5h-17z"/>
+    <path d="M5 8.5V18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5"/>
+    <path class="threads-save-button__handle" d="M10 12.5h4"/>
+    <path class="threads-save-button__check" d="m8.8 14.2 2.3 2.3 4.2-4.6"/>
+  </svg>
+`;
+function getPostLinkFromPostElement(postElement) {
+  const permalink = postElement.querySelector('time[datetime]')?.closest('a[href*="/post/"], a[href*="/t/"]');
+  return permalink ? permalink.href.split(/[?#]/)[0] : '';
+}
+function findActionRow(postElement) {
+  const buttonCounts = new Map();
+  for (const button of postElement.querySelectorAll('[role="button"]:has(svg)')) {
+    const row = button.parentElement?.parentElement;
+    const count = (buttonCounts.get(row) || 0) + 1;
+    if (row && count >= ACTION_ROW_MIN_BUTTONS) {
+      return row;
+    }
+    buttonCounts.set(row, count);
+  }
+  return null;
+}
+function setSaveButtonState(button, isSaved) {
+  const action = isSaved ? '已存進 Threadkeep，再點一次會更新' : '存進 Threadkeep';
+  button.classList.toggle('is-saved', isSaved);
+  button.title = action;
+  button.setAttribute('aria-label', `${action}：${button.dataset.author} 的貼文`);
+}
+function createSaveButton(postLink) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = SAVE_BUTTON_CLASS;
+  button.dataset.storageKey = getArticleStorageKey({ postLink });
+  button.dataset.author = extractAuthorNameFromPostLink(postLink);
+  button.innerHTML = SAVE_BUTTON_ICON;
+  setSaveButtonState(button, false);
+  button.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    void savePost(button.closest('[data-pressable-container]'));
+  });
+  button.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.stopPropagation();
+    }
+  });
+  return button;
+}
+async function addSaveButtons() {
+  const addedButtons = [];
+  for (const postElement of document.querySelectorAll(`[data-pressable-container]:not(:has(.${SAVE_BUTTON_CLASS}))`)) {
+    const postLink = getPostLinkFromPostElement(postElement);
+    const actionRow = isThreadsPostLink(postLink) ? findActionRow(postElement) : null;
+    if (actionRow) {
+      const button = createSaveButton(postLink);
+      actionRow.append(button);
+      addedButtons.push(button);
+    }
+  }
+  if (addedButtons.length === 0) {
+    return;
+  }
+  const stored = await safeStorageGet(addedButtons.map(button => button.dataset.storageKey));
+  addedButtons
+    .filter(button => button.dataset.storageKey in stored)
+    .forEach(button => setSaveButtonState(button, true));
+}
+function trackSavedState() {
+  if (!isExtensionAlive()) return;
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== 'local') return;
+    document.querySelectorAll(`.${SAVE_BUTTON_CLASS}`).forEach((button) => {
+      const change = changes[button.dataset.storageKey];
+      if (change) setSaveButtonState(button, change.newValue !== undefined);
+    });
+  });
+}
+async function savePost(postElement) {
+  const postLink = getPostLinkFromPostElement(postElement);
+  const embedCode = buildThreadsEmbedCode(postLink);
+  if (!embedCode) {
+    console.error('[Threadkeep] 無法從貼文取得連結');
+    showNotification('無法取得貼文連結', { type: 'error' });
+    return;
+  }
+  await saveArticle(
+    buildArticleData({
+      postLink,
+      embedCode,
+      content: extractPostContent(postElement).trim(),
+      author: extractAuthorNameFromPostLink(postLink) || extractAuthorFromPost(postElement, postLink),
+      postElement
+    }),
+    { saved: '貼文已存進 Threadkeep', updated: 'Threadkeep 裡的貼文已更新' }
+  );
 }
 async function processOpenEmbedDialogs() {
   const dialogs = Array.from(document.querySelectorAll('[role="dialog"]'));
@@ -584,14 +690,15 @@ async function processOpenEmbedDialogs() {
     }
   }
 }
-function scheduleEmbedDialogCheck() {
-  if (window.__threadsSaverDialogCheckScheduled) {
+function schedulePageCheck() {
+  if (window.__threadsSaverPageCheckScheduled) {
     return;
   }
-  window.__threadsSaverDialogCheckScheduled = true;
+  window.__threadsSaverPageCheckScheduled = true;
   requestAnimationFrame(() => {
-    window.__threadsSaverDialogCheckScheduled = false;
+    window.__threadsSaverPageCheckScheduled = false;
     void processOpenEmbedDialogs();
+    void addSaveButtons();
   });
 }
 const EMBED_DIALOG_POLL_MS = 250;
@@ -749,14 +856,27 @@ async function recordEmbeddable(storageKey, postLink) {
     console.warn('[Threadkeep] 記錄內嵌檢查結果失敗:', error);
   }
 }
-async function saveArticle(articleData, button) {
+async function savePostMedia(postLink) {
   try {
-    if (isExtensionAlive()) {
-      try {
-        await migrateLegacyArticles();
-      } catch (migrateError) {
-        console.warn('[Threadkeep] 舊資料搬移失敗，本篇仍會單獨儲存:', migrateError);
-      }
+    const { failed, error } = await chrome.runtime.sendMessage({ type: SAVE_MEDIA_MESSAGE, postLink });
+    if (error) throw new Error(error);
+    if (failed > 0) {
+      showNotification(`有 ${failed} 個圖片或影片沒有存到，再存一次可以重試`, { type: 'error' });
+    }
+  } catch (error) {
+    console.error('[Threadkeep] 儲存圖片和影片失敗:', error);
+    showNotification('文字已存好，但圖片和影片沒有存到，再存一次可以重試', { type: 'error' });
+  }
+}
+async function saveArticle(articleData, messages) {
+  try {
+    if (!isExtensionAlive()) {
+      throw new Error('Extension context invalidated');
+    }
+    try {
+      await migrateLegacyArticles();
+    } catch (migrateError) {
+      console.warn('[Threadkeep] 舊資料搬移失敗，本篇仍會單獨儲存:', migrateError);
     }
     const storageKey = getArticleStorageKey(articleData);
     const result = await safeStorageGet([storageKey]);
@@ -764,25 +884,14 @@ async function saveArticle(articleData, button) {
     if (isExisting) {
       await safeStorageSet({ [storageKey]: { ...pickEmbeddableFields(result[storageKey]), ...articleData } });
       console.info('[Threadkeep] 已更新', storageKey);
-      if (button) {
-        button.classList.add('saved');
-      }
-      showNotification('內嵌程式碼已更新');
+      showNotification(messages.updated);
     } else {
       await safeStorageSet({ [storageKey]: articleData });
       console.info('[Threadkeep] 已儲存', storageKey);
-      if (button) {
-        button.classList.add('saved');
-        button.innerHTML = `
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-            <path d="M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z"/>
-            <path d="M9 16.2L4.8 12l-1.4 1.4L9 19l13-13-1.4-1.4L9 16.2z" fill="#0095f6" opacity="0.3"/>
-          </svg>
-        `;
-      }
-      showNotification('內嵌程式碼已儲存');
+      showNotification(messages.saved);
     }
     void recordEmbeddable(storageKey, articleData.postLink);
+    void savePostMedia(articleData.postLink);
   } catch (error) {
     console.error('[Threadkeep] 儲存失敗:', error);
     if (error.message && (error.message.includes('QUOTA') || error.message.includes('quota'))) {

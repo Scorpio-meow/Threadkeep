@@ -4,18 +4,18 @@
 <head>
   <meta charset="UTF-8">
   <meta name="color-scheme" content="light dark">
-  <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/icon-32.png">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Threadkeep - 控制面板</title>
-  <link rel="stylesheet" href="ui.css">
+  <link rel="stylesheet" href="/src/shared/ui.css">
   <link rel="stylesheet" href="dashboard.css">
-  <script src="theme.js"></script>
+  <script src="/src/shared/theme.js"></script>
 </head>
 
 <body>
   <header class="topbar">
     <div class="brand">
-      <img class="brand-mark" src="icons/icon-48.png" alt="" width="28" height="28">
+      <img class="brand-mark" src="/icons/icon-48.png" alt="" width="28" height="28">
       <h1 class="brand-name display">Threadkeep<span class="sr-only">控制面板</span></h1>
     </div>
     <div class="search topbar-search">
@@ -68,12 +68,22 @@
         <span>背景音樂</span>
         <input type="checkbox" class="switch" role="switch" id="backgroundMusicSwitch">
       </label>
+      <div class="menu-sep"></div>
+      <p class="menu-label">圖片和影片佔用的空間</p>
+      <div class="menu-row usage-row">
+        <span>圖片 <span class="usage-size num" id="imageUsage"></span></span>
+        <button class="btn btn-sm btn-danger" type="button" id="deleteImagesBtn" aria-label="刪除所有圖片">刪除</button>
+      </div>
+      <div class="menu-row usage-row">
+        <span>影片 <span class="usage-size num" id="videoUsage"></span></span>
+        <button class="btn btn-sm btn-danger" type="button" id="deleteVideosBtn" aria-label="刪除所有影片">刪除</button>
+      </div>
     </div>
   </header>
   <div class="workspace">
     <nav class="sidebar scroll-area" aria-label="貼文分類與資料">
       <section class="welcome" aria-labelledby="welcomeTitle">
-        <img class="welcome-mascot float-mascot" src="images/mascot-320.webp" alt="" width="320" height="334">
+        <img class="welcome-mascot float-mascot" src="/images/mascot-320.webp" alt="" width="320" height="334">
         <div class="welcome-text">
           <p class="welcome-title" id="welcomeTitle"></p>
           <p class="welcome-meta"><span>收藏 <strong class="num" id="welcomeTotal">0</strong> 篇</span><span>本週新增
@@ -153,7 +163,7 @@
             清除全部
           </button>
         </div>
-        <span class="sr-only" id="updateTimestampsHint">開啟暫時分頁，向 Threads 擷取最新發文時間與內文</span>
+        <span class="sr-only" id="updateTimestampsHint">開啟暫時分頁，向 Threads 擷取最新發文時間與內文，並補抓圖片和影片</span>
         <div class="update-controls is-hidden" id="updateControlsContainer">
           <div class="update-progress-info">
             <span class="update-progress-text num" id="updateProgressText">更新中 (0/0)</span>
@@ -178,6 +188,19 @@
         </button>
         <button class="menu-item" type="button" id="exportFullBtn">
           <span class="menu-item-text"><span>完整備份</span><span class="menu-item-hint">含時間、作者與內文</span></span>
+        </button>
+        <button class="menu-item" type="button" id="exportJsonBtn">
+          <span class="menu-item-text"><span>JSON</span><span class="menu-item-hint">欄位同完整備份，給其他程式讀取</span></span>
+        </button>
+        <button class="menu-item" type="button" id="exportMarkdownBtn">
+          <span class="menu-item-text"><span>Markdown</span><span class="menu-item-hint">好讀的筆記，放進筆記軟體</span></span>
+        </button>
+        <button class="menu-item" type="button" id="exportCsvBtn">
+          <span class="menu-item-text"><span>CSV 試算表</span><span class="menu-item-hint">用 Excel 或 Google 試算表開啟</span></span>
+        </button>
+        <div class="menu-sep"></div>
+        <button class="menu-item" type="button" id="exportMediaBtn">
+          <span class="menu-item-text"><span>含圖片和影片</span><span class="menu-item-hint">存成資料夾，檔案可以直接打開</span></span>
         </button>
       </div>
     </nav>
@@ -217,9 +240,9 @@
       <div class="post-list scroll-area" id="articlesList">
         <div class="post-rows" id="articlesContainer">
           <div class="empty-state">
-            <img class="empty-mascot" src="images/mascot-320.webp" alt="" width="320" height="334">
+            <img class="empty-mascot" src="/images/mascot-320.webp" alt="" width="320" height="334">
             <p class="empty-title">尚未儲存任何貼文</p>
-            <p class="empty-description">在 Threads 貼文下方點「分享」→「內嵌程式碼」，就會自動存到這裡。</p>
+            <p class="empty-description">在 Threads 貼文下方，點書籤旁的收納盒按鈕，就會存到這裡。</p>
           </div>
         </div>
         <div class="load-more-container" id="loadMoreContainer"></div>
@@ -261,6 +284,8 @@
         <div class="preview-tabs" role="tablist" aria-label="預覽模式">
           <button class="preview-tab active" type="button" data-tab="embed" role="tab" aria-selected="true"
             aria-controls="paneEmbed" id="previewTabEmbed">內嵌預覽</button>
+          <button class="preview-tab" type="button" data-tab="media" role="tab" aria-selected="false"
+            aria-controls="paneMedia" id="previewTabMedia">媒體</button>
           <button class="preview-tab" type="button" data-tab="raw" role="tab" aria-selected="false"
             aria-controls="paneRaw" id="previewTabRaw">原始碼與中繼資料</button>
         </div>
@@ -269,7 +294,7 @@
             tabindex="0">
             <div class="preview-iframe-wrapper" id="previewIframeWrapper">
               <div class="preview-loading" id="previewLoadingSpinner">
-                <img class="loading-mascot float-mascot" src="images/mascot-320.webp" alt="" width="320" height="334">
+                <img class="loading-mascot float-mascot" src="/images/mascot-320.webp" alt="" width="320" height="334">
                 <span>正在載入 Threads 內嵌卡片</span>
               </div>
               <div class="preview-error-state is-hidden" id="previewErrorState" role="alert">
@@ -286,6 +311,10 @@
               <iframe id="previewIframe" class="preview-iframe" src="about:blank" scrolling="no"
                 title="Threads 貼文即時預覽"></iframe>
             </div>
+          </div>
+          <div class="preview-pane" id="paneMedia" role="tabpanel" aria-labelledby="previewTabMedia" tabindex="0"
+            hidden>
+            <div class="preview-media-view" id="previewMediaView"></div>
           </div>
           <div class="preview-pane" id="paneRaw" role="tabpanel" aria-labelledby="previewTabRaw" tabindex="0" hidden>
             <div class="preview-raw-view" id="previewRawView"></div>
@@ -375,10 +404,11 @@
   <div class="toast-container" id="toastContainer" role="status" aria-live="polite" aria-atomic="false"></div>
   <div class="sr-only" id="liveStatus" role="status" aria-live="polite" aria-atomic="true"></div>
   <input type="file" id="importFileInput" accept=".js,.json" class="is-hidden" title="匯入資料檔案">
-  <script src="article-store.js"></script>
-  <script src="ui.js"></script>
-  <script src="sound.js"></script>
-  <script src="article-list.js"></script>
+  <script src="/src/shared/article-store.js"></script>
+  <script src="/src/shared/media-store.js"></script>
+  <script src="/src/shared/ui.js"></script>
+  <script src="/src/shared/sound.js"></script>
+  <script src="/src/shared/article-list.js"></script>
   <script src="dashboard.js"></script>
 </body>
 
