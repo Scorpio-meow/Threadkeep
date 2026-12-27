@@ -62,7 +62,7 @@ function createPost({ href = `${POST_LINK}?xmt=abc`, actionRows = [] } = {}) {
   return {
     querySelector: selector => (selector === 'time[datetime]' ? time : null),
     querySelectorAll: selector => (selector === '[role="button"]:has(svg)'
-      ? actionRows.flatMap(({ row, count }) => Array.from({ length: count }, () => ({ parentElement: { parentElement: row } })))
+      ? actionRows.flatMap(({ row, count }) => Array.from({ length: count }, () => ({ parentElement: { parentElement: row }, closest: () => null })))
       : [])
   };
 }
@@ -120,7 +120,7 @@ test('reports an error instead of success after the extension was reloaded', asy
 test('asks the background script to store the images and videos', async () => {
   const page = createContentScript({ mediaResult: { total: 3, failed: 0 } });
   await page.call('savePost')(createPost());
-  assert.deepEqual(page.messages, [{ type: 'save-media', postLink: POST_LINK }]);
+  assert.deepEqual(page.messages, [{ type: 'read-original-text', postLink: POST_LINK }, { type: 'save-media', postLink: POST_LINK }]);
   assert.equal(page.notifications.length, 1);
 });
 
@@ -138,7 +138,8 @@ test('finds the action row by its button count, without relying on labels', () =
   const header = { name: 'header' };
   const actions = { name: 'actions' };
   assert.equal(findActionRow(createPost({ actionRows: [{ row: header, count: 2 }, { row: actions, count: 5 }] })), actions);
-  assert.equal(findActionRow(createPost({ actionRows: [{ row: header, count: 3 }] })), null);
+  assert.equal(findActionRow(createPost({ actionRows: [{ row: header, count: 1 }, { row: actions, count: 3 }] })), actions);
+  assert.equal(findActionRow(createPost({ actionRows: [{ row: header, count: 2 }] })), null);
 });
 
 test('updates the button when the post is saved or deleted elsewhere', () => {

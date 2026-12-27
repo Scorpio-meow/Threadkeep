@@ -47,32 +47,18 @@ function traceRegexTests(run) {
 }
 function analyse(text) {
   const output = cleanText(text);
-  const normalize = (line) => line.replace(/\s+/g, ' ').trim();
+  const normalize = (line) => line.replace(/[\s\u200b]+/g, ' ').trim();
   const survivors = output.split('\n').map(normalize).filter(Boolean);
   let next = 0;
   const lines = text.split('\n').map((raw) => {
     const line = normalize(raw);
     if (!line) return { state: 'blank', text: raw };
-    const survivor = survivors[next];
-    if (survivor !== undefined) {
-      if (line === survivor) {
-        next += 1;
-        return { state: 'kept', text: raw };
-      }
-      const headTrimmed = next === 0 && line.endsWith(survivor);
-      const tailTrimmed = next === survivors.length - 1 && line.startsWith(survivor);
-      if (headTrimmed || tailTrimmed) {
-        next += 1;
-        return { state: 'trimmed', text: raw };
-      }
+    if (line === survivors[next]) {
+      next += 1;
+      return { state: 'kept', text: raw };
     }
-    const trace = traceRegexTests(() => isNoiseLine(line));
-    const hit = trace.value ? trace.tests.find((test) => test.matched) : undefined;
-    return {
-      state: 'removed',
-      text: raw,
-      reason: hit ? { kind: 'rule', pattern: hit.pattern } : { kind: 'pipeline' }
-    };
+    const hit = traceRegexTests(() => isNoiseLine(line)).tests.find((test) => test.matched);
+    return { state: 'removed', text: raw, pattern: hit.pattern };
   });
   return { output, lines };
 }

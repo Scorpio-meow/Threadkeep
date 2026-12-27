@@ -22,10 +22,8 @@
     --primary-hover: light-dark(#34302a, #ffffff);
     --on-primary: light-dark(#fbf8f2, #12110f);
     --accent: light-dark(#83632a, #d9bc7a);
-    --accent-hover: light-dark(#6b501f, #e8d19c);
     --on-accent: light-dark(#ffffff, #12110f);
     --accent-wash: light-dark(rgb(131 99 42 / 0.08), rgb(217 188 122 / 0.12));
-    --accent-wash-strong: light-dark(rgb(131 99 42 / 0.14), rgb(217 188 122 / 0.2));
     --noir: #1a1814;
     --noir-ink: #f2ede3;
     --noir-muted: #c9c1b2;
@@ -37,11 +35,9 @@
     --danger-hover: light-dark(#912018, #fda29b);
     --on-danger: light-dark(#ffffff, #12110f);
     --danger-wash: light-dark(rgb(180 35 24 / 0.08), rgb(249 112 102 / 0.12));
-    --danger-wash-strong: light-dark(rgb(180 35 24 / 0.14), rgb(249 112 102 / 0.2));
     --amber: light-dark(#8a5a12, #e0b25c);
     --amber-wash: light-dark(rgb(138 90 18 / 0.1), rgb(224 178 92 / 0.12));
     --focus: light-dark(#83632a, #d9bc7a);
-    --selected: var(--accent-wash);
     --switch-off: light-dark(#8c8576, #7a7366);
     --switch-knob: light-dark(#ffffff, #f2ede3);
     --mark-tile: light-dark(transparent, #f2ede3);
@@ -213,6 +209,13 @@ body::before {
     transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
+.card-tags .tag-chip,
+.article-meta .tag-chip {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: start;
+}
+
 button.tag-chip:hover {
     background: var(--tag-bg-hover);
 }
@@ -220,6 +223,10 @@ button.tag-chip:hover {
 .tag-chip[aria-pressed="true"] {
     background: var(--primary);
     color: var(--on-primary);
+}
+
+button.tag-chip[aria-pressed="true"]:hover {
+    background: var(--primary-hover);
 }
 
 .display {
@@ -558,28 +565,6 @@ textarea.field {
 .switch:checked::before {
     translate: 14px 0;
     background: var(--on-primary);
-}
-
-.tag {
-    padding: 0;
-    color: var(--ink-3);
-    font-size: var(--fs-meta);
-    font-weight: var(--fw-medium);
-    text-decoration: none;
-    text-underline-offset: 3px;
-    transition: color var(--dur-fast) ease;
-}
-
-button.tag:hover,
-a.tag:hover {
-    color: var(--ink);
-    text-decoration: underline;
-    text-decoration-thickness: 0.5px;
-}
-
-.tag[aria-pressed="true"] {
-    color: var(--accent);
-    font-weight: var(--fw-semibold);
 }
 
 .badge {

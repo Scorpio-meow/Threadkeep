@@ -143,7 +143,7 @@
               <img class="shot hero__dashboard" src="assets/img/shot-dashboard-1600.webp"
                 srcset="assets/img/shot-dashboard-960.webp 960w, assets/img/shot-dashboard-1600.webp 1600w"
                 sizes="(min-width: 1280px) 1000px, 84vw" width="1600" height="1000" fetchpriority="high"
-                alt="控制面板：左側是全文搜尋、排序篩選與標籤統計，右側是已儲存貼文的卡片，其中兩篇已勾選">
+                alt="控制面板：上方是全文搜尋，左側是貼文分類、標籤與作者，右側是已儲存貼文的卡片，其中兩篇已勾選">
             </picture>
             <picture>
               <source media="(prefers-color-scheme: dark)" data-dark-source
@@ -151,7 +151,7 @@
                 sizes="(min-width: 1280px) 300px, 30vw">
               <img class="shot hero__popup" src="assets/img/shot-popup-520.webp"
                 srcset="assets/img/shot-popup-520.webp 520w, assets/img/shot-popup-960.webp 960w"
-                sizes="(min-width: 1280px) 300px, 30vw" width="520" height="650" alt="工具列彈出視窗：搜尋框、排序與篩選選單，以及匯出、匯入按鈕">
+                sizes="(min-width: 1280px) 300px, 30vw" width="520" height="650" alt="工具列彈出視窗：搜尋框、篩選與排序選單，下方是已儲存貼文的卡片">
             </picture>
             <picture>
               <source media="(prefers-color-scheme: dark)" data-dark-source
@@ -265,7 +265,7 @@
       <div class="container">
         <header class="section-head">
           <h2 class="section-title" id="demo-title" data-reveal>只留下作者寫的字</h2>
-          <p class="section-lead" data-reveal style="--i: 1">按鈕、粉絲數與相對時間，常會混進擷取結果。下面直接執行擴充功能 <code>content.js</code>
+          <p class="section-lead" data-reveal style="--i: 1">從畫面讀取文字時，按鈕、粉絲數與瀏覽次數常會混進來。下面直接執行擴充功能 <code>content.js</code>
             裡的清洗函式：改動左邊的原始文字，右邊的清洗結果會即時更新。</p>
         </header>
         <div class="demo" data-ui data-demo data-worker="assets/js/cleaner-worker.js" data-state="loading" data-reveal
@@ -331,39 +331,26 @@
           </noscript>
         </div>
         <p class="demo__note" data-reveal style="--i: 3">
-          這裡示範的是文字清洗階段。實際擷取時，擴充功能會先在頁面結構中排除時間標籤、作者連結與回覆區塊，再交給這一步處理。
+          擴充功能會先讀取 Threads 頁面資料裡的原文，讀不到時才讀畫面文字並經過這一步。讀畫面時會先排除時間標籤、作者連結與回覆區塊；日期、讚、分享這類短詞只在自成一塊時移除，所以貼到這裡會保留。
           <a class="text-link" href="https://github.com/Scorpio-meow/Threadkeep/blob/main/src/content/content.js">查看
             content.js 原始碼</a>
         </p>
-        <script type="text/plain" data-demo-sample-text="zh">2天
-週末去台南吃了一輪，
+        <script type="text/plain" data-demo-sample-text="zh">週末去台南吃了一輪，
 牛肉湯排了四十分鐘還是值得。
 晚上散步到神農街，燈籠一亮整條街都變好看
 #台南 #週末
 查看翻譯
-1 / 2
-讚
-轉發
-分享
 1,284 位粉絲 • 342 則串文
-2.3萬次瀏覽
-為你推薦</script>
-        <script type="text/plain" data-demo-sample-text="en">Sep 22
-第一次在小琉球浮潛，
+2.3萬次瀏覽</script>
+        <script type="text/plain" data-demo-sample-text="en">第一次在小琉球浮潛，
 海龜就在旁邊慢慢游過去，完全忘了要拍照
 See translation
 1,284 followers • 342 threads
-See what @ocean.yuan_07 is saying on Threads
-just now</script>
-        <script type="text/plain" data-demo-sample-text="carousel">回覆 @pinyu.daily...
-3h
-墾丁三天兩夜 dump
+See what @ocean.yuan_07 is saying on Threads</script>
+        <script type="text/plain" data-demo-sample-text="carousel">墾丁三天兩夜 dump
 第一天下雨，第二天曬到脫皮
 最後一天終於等到夕陽
-圖片 1 / 4
-2 / 4
-在貼文中提及 @meta.ai ，即可在這裡獲得解答
-尚無回覆</script>
+在貼文中提及 @meta.ai ，即可在這裡獲得解答</script>
       </div>
     </section>
     <section class="section" id="features" aria-labelledby="features-title">
@@ -399,13 +386,13 @@ just now</script>
                 <picture>
                   <source media="(prefers-color-scheme: dark)" data-dark-source
                     srcset="assets/img/shot-preview-dark.webp">
-                  <img src="assets/img/shot-preview.webp" width="1040" height="1026" loading="lazy"
-                    alt="即時預覽視窗的「原生內嵌預覽」分頁：以官方寬度載入 @scorpio_meow_1024 的 Threads 貼文卡片，含三張輪播圖，高度剛好貼合；底部是發布時間與複製內嵌代碼按鈕">
+                  <img class="shot" src="assets/img/shot-preview.webp" width="1120" height="1280" loading="lazy"
+                    alt="側邊抽屜的「內嵌預覽」分頁：一張示意的 Threads 貼文卡片，含三張輪播圖，高度剛好貼合；底部是發文與儲存時間，以及複製內嵌碼、在 Threads 開啟兩個按鈕">
                 </picture>
               </div>
               <h3 class="cap__title">不離開面板就能預覽</h3>
-              <p class="cap__text">以 Threads 官方的 658px 寬度載入原生卡片，高度自動貼合內容；也能切到「媒體」看已存下的圖片和影片，或切到「原始碼與中繼資料」。用 <kbd>←</kbd> <kbd>→</kbd>
-                換篇，<kbd>Esc</kbd> 關閉。</p>
+              <p class="cap__text">在最寬 560px 的側邊抽屜載入 Threads 官方的原生卡片，高度自動貼合內容；也能切到「媒體」看已存下的圖片和影片，或切到「原始碼與中繼資料」。用 <kbd>←</kbd> <kbd>→</kbd>
+                換篇，<kbd>Esc</kbd> 關閉。圖中的貼文為示意資料。</p>
             </article>
             <article class="tabs__panel cap" role="tabpanel" id="cap-queue" aria-labelledby="cap-tab-queue" tabindex="0"
               hidden>
@@ -413,19 +400,19 @@ just now</script>
                 <picture>
                   <source media="(prefers-color-scheme: dark)" data-dark-source
                     srcset="assets/img/ui-progress-dark.webp">
-                  <img src="assets/img/ui-progress.webp" width="636" height="288" loading="lazy"
-                    alt="更新進度面板：顯示「更新中 (4/11)」、執行中標籤、進度條與暫停、取消按鈕">
+                  <img src="assets/img/ui-progress.webp" width="707" height="364" loading="lazy"
+                    alt="更新進度面板：顯示「更新中 (4/11)」、執行中標籤、進度條與暫停、停止按鈕">
                 </picture>
               </div>
               <h3 class="cap__title">在背景逐篇更新</h3>
-              <p class="cap__text">重複使用同一個背景分頁依序載入，不會一次開一堆分頁。可以暫停、繼續或取消；結果每 20 篇寫回一次，期間在 Threads 新存的貼文也不會被蓋掉。</p>
+              <p class="cap__text">重複使用同一個背景分頁依序載入，不會一次開一堆分頁。可以暫停、繼續或停止；結果每 20 篇寫回一次，期間在 Threads 新存的貼文也不會被蓋掉。</p>
             </article>
             <article class="tabs__panel cap" role="tabpanel" id="cap-undo" aria-labelledby="cap-tab-undo" tabindex="0"
               hidden>
               <div class="cap__media">
                 <picture>
                   <source media="(prefers-color-scheme: dark)" data-dark-source srcset="assets/img/ui-undo-dark.webp">
-                  <img src="assets/img/ui-undo.webp" width="487" height="284" loading="lazy"
+                  <img src="assets/img/ui-undo.webp" width="488" height="256" loading="lazy"
                     alt="提示列顯示「已刪除 1 篇貼文」與「復原」按鈕">
                 </picture>
               </div>
@@ -438,7 +425,7 @@ just now</script>
                 <video class="cap__video" data-demo-video poster="assets/video/tag-filter-poster.webp"
                   data-light-poster="assets/video/tag-filter-poster.webp"
                   data-dark-poster="assets/video/tag-filter-dark-poster.webp" width="1280" height="800" muted loop
-                  playsinline preload="none" aria-label="控制面板操作示範：在常用標籤點 #台南，貼文從 11 篇篩成 4 篇；再點一次取消篩選，回到 11 篇。">
+                  playsinline preload="none" aria-label="控制面板操作示範：在左側標籤點 #台南，貼文從 11 篇篩成 4 篇；再點一次取消篩選，回到 11 篇。">
                   <source media="(prefers-color-scheme: dark)" data-dark-source src="assets/video/tag-filter-dark.mp4"
                     type="video/mp4">
                   <source src="assets/video/tag-filter.mp4" type="video/mp4">
@@ -455,12 +442,12 @@ just now</script>
             </article>
             <article class="tabs__panel cap" role="tabpanel" id="cap-expired" aria-labelledby="cap-tab-expired"
               tabindex="0" hidden>
-              <div class="cap__media cap__media--top">
+              <div class="cap__media">
                 <picture>
                   <source media="(prefers-color-scheme: dark)" data-dark-source
                     srcset="assets/img/ui-expired-dark.webp">
-                  <img src="assets/img/ui-expired.webp" width="1004" height="751" loading="lazy"
-                    alt="一張貼文卡片，帶有紅色的「已失效 (post-not-found)」標籤">
+                  <img src="assets/img/ui-expired.webp" width="1074" height="519" loading="lazy"
+                    alt="一張貼文卡片，帶有紅色的「已失效：post-not-found」標籤">
                 </picture>
               </div>
               <h3 class="cap__title">貼文消失也知道</h3>
@@ -471,12 +458,12 @@ just now</script>
               <div class="cap__media">
                 <picture>
                   <source media="(prefers-color-scheme: dark)" data-dark-source srcset="assets/img/ui-batch-dark.webp">
-                  <img src="assets/img/ui-batch.webp" width="1392" height="228" loading="lazy"
-                    alt="批次工具列：已選取 2 篇，右側有更新貼文資料、批次複製 Embed、批次刪除三個按鈕">
+                  <img class="shot" src="assets/img/ui-batch.webp" width="1280" height="580" loading="lazy"
+                    alt="批次工具列：已選取 2 篇，旁邊有更新資料、複製內嵌碼、刪除與取消選取按鈕，下方是勾選的兩張貼文卡片">
                 </picture>
               </div>
               <h3 class="cap__title">勾選後批次處理</h3>
-              <p class="cap__text">批次更新、複製 Embed 或刪除；匯出也只會帶走勾選的貼文。沒勾選時，這些按鈕保持停用，鍵盤也按不到。</p>
+              <p class="cap__text">批次更新、複製內嵌碼或刪除；匯出也只會帶走勾選的貼文。勾選貼文後，這些按鈕才會出現在清單上方。</p>
             </article>
             <article class="tabs__panel cap" role="tabpanel" id="cap-filters" aria-labelledby="cap-tab-filters"
               tabindex="0" hidden>
@@ -612,7 +599,7 @@ just now</script>
           <svg class="icon" aria-hidden="true">
             <use href="assets/icons.svg#i-file-js"></use>
           </svg>
-          <span>另外還能匯出 JSON、Markdown 筆記和 CSV 試算表；在控制面板選「含圖片和影片」，會把貼文資料和所有圖片、影片存成一個資料夾，檔案可以直接打開。</span>
+          <span>另外還能匯出 JSON、Markdown 筆記和 CSV 試算表；在控制面板選「含圖片和影片」，會把貼文資料和所有圖片、影片存成一個資料夾，檔案可以直接打開；下次選同一個資料夾，只會補上有變動的部分。</span>
         </p>
         <p class="import-note" data-reveal>
           <svg class="icon" aria-hidden="true">
@@ -683,18 +670,18 @@ just now</script>
             </tr>
             <tr>
               <td><code>scripting</code></td>
-              <td>更新貼文資料時，在背景開一個工作分頁逐篇載入，再注入擷取腳本讀回發文時間、內文與標籤；結束或關閉控制面板時關閉分頁。儲存貼文時，也用它讀出圖片和影片的網址。</td>
+              <td>更新貼文資料時，在背景開一個工作分頁逐篇載入，再注入擷取腳本讀回發文時間、內文與標籤；結束或關閉控制面板時關閉分頁。儲存貼文時，也用它讀出貼文原文，以及圖片和影片的網址。</td>
             </tr>
           </tbody>
           <tbody>
             <tr>
               <th scope="rowgroup" rowspan="2">網站存取</th>
               <td><code>threads.com</code></td>
-              <td>含 www。在貼文頁偵測內嵌對話框並擷取內容。</td>
+              <td>含 www。在貼文上加儲存按鈕並擷取內容，也從這裡載入即時預覽、更新貼文與檢查能否內嵌。</td>
             </tr>
             <tr>
               <td><code>threads.net</code></td>
-              <td>含 www。同樣會擷取內容，即時預覽的官方內嵌框架也從這裡載入。</td>
+              <td>含 www。做的事相同，供以前存下的 threads.net 貼文網址使用。</td>
             </tr>
           </tbody>
           <tbody>
@@ -746,11 +733,10 @@ if (/threads\.com/i.test(value)) score += 100;</code></pre>
           <article class="note">
             <div class="note__copy">
               <h3 class="note__title" data-reveal>保留換行的內文擷取</h3>
-              <p class="note__text" data-reveal style="--i: 1">只保留沒有被其他候選容器包住的最外層容器，再用 <code>innerText</code> 輸出。段落與
-                <code>&lt;br&gt;</code> 換行都留著，子節點也不會重複擷取。
+              <p class="note__text" data-reveal style="--i: 1">只保留沒有被其他候選容器包住的最外層容器，再逐一讀出文字。段落與換行都留著，子節點也不會重複擷取。讀不到頁面資料裡的原文時，才改用這個方法。
               </p>
               <p class="note__source" data-reveal style="--i: 2">節錄自 <code>content.js</code> 的
-                <code>extractContentFromDOM</code>
+                <code>extractPostContent</code>
               </p>
             </div>
             <pre class="code" data-reveal style="--i: 2"><code data-highlight>const topContainers = beforeReply.filter(el =&gt;
@@ -774,8 +760,8 @@ if (/threads\.com/i.test(value)) score += 100;</code></pre>
   const postInfo =
     await fetchPostInfoWithReusableTab(tabId, article.postLink);
   // 失效就標記原因，恢復就清除標記
-  pendingArticles.add(article);
-  if (pendingArticles.size &gt;= UPDATE_PERSIST_BATCH_SIZE) {
+  if (postInfo) pendingResults.set(article.id, applyResult);
+  if (pendingResults.size &gt;= UPDATE_PERSIST_BATCH_SIZE) {
     await flushPendingUpdates();
   }
 }</code></pre>
@@ -908,9 +894,8 @@ if (/threads\.com/i.test(value)) score += 100;</code></pre>
           </div>
           <div class="faq__item" data-reveal>
             <h3 class="faq__q">Threads 改版後抓不到內容怎麼辦？</h3>
-            <p class="faq__a">擷取依賴 Threads 網頁的結構與 class 名稱，官方大幅改版時可能暫時失效。請到 <a class="text-link"
-                href="https://github.com/Scorpio-meow/Threadkeep/issues">GitHub Issues</a> 回報，維護者會更新
-              <code>content.js</code> 裡的選擇器。
+            <p class="faq__a">擷取依賴 Threads 網頁的貼文資料與畫面結構，官方大幅改版時可能暫時失效。請到 <a class="text-link"
+                href="https://github.com/Scorpio-meow/Threadkeep/issues">GitHub Issues</a> 回報，維護者會更新擷取規則。
             </p>
           </div>
           <div class="faq__item" data-reveal>
@@ -928,7 +913,7 @@ if (/threads\.com/i.test(value)) score += 100;</code></pre>
           <div class="faq__item" data-reveal>
             <h3 class="faq__q">資料會被上傳到任何地方嗎？</h3>
             <p class="faq__a">不會。貼文、圖片和影片只存在你的瀏覽器裡，擴充功能沒有自己的伺服器，也沒有任何追蹤或統計。需要連網的只有 Threads
-              相關功能（官方內嵌預覽、背景更新、下載圖片和影片），以及介面使用的 Google Fonts 字型。</p>
+              相關功能（官方內嵌預覽、儲存後檢查能否內嵌、背景更新、下載圖片和影片），以及介面使用的 Google Fonts 字型。</p>
           </div>
           <div class="faq__item" data-reveal>
             <h3 class="faq__q">手機可以用嗎？</h3>

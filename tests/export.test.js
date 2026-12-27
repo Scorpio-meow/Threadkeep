@@ -80,9 +80,20 @@ test('Markdown keeps line breaks and links, and neutralises markup in the post',
     content: '# 標題\n*星號* 和 [連結](x)\nhttps://example.com/a_b_c',
     tags: ['兩個 字']
   }), article({ content: '', tags: [], timestamp: '' }));
+  const escaped = content => exportOne('exportMarkdown', article({ content })).text;
+  assert.ok(escaped('開箱心得\n~~~~~~~~~~\n很好用').includes(`開箱心得  \n${'\\~'.repeat(10)}  \n很好用`));
+  assert.ok(escaped('好吃~推推~').includes('好吃\\~推推\\~'));
+  assert.ok(escaped('https://example.com/a，*注意*看').includes('<https://example.com/a>，\\*注意\\*看'));
+  assert.ok(escaped('https://a.com/![x](https://evil.example/t.png?u=1)').includes('<https://a.com/![x](https://evil.example/t.png?u=1)>'));
+  assert.ok(escaped('**連結：https://example.com/a** [https://example.com/b]').includes('\\*\\*連結：<https://example.com/a>\\*\\* \\[<https://example.com/b>\\]'));
+  assert.ok(escaped('說明 (https://example.com/a) 見 https://example.com/b.').includes('說明 (<https://example.com/a>) 見 <https://example.com/b>.'));
+  assert.ok(escaped('【https://example.com/a】《https://example.com/b》很好').includes('【<https://example.com/a>】《<https://example.com/b>》很好'));
+  assert.ok(escaped('https://zh.wikipedia.org/wiki/A_(B)').includes('<https://zh.wikipedia.org/wiki/A_(B)>'));
+  assert.ok(escaped('3. 台中\n\n2. 台南').includes('3\\. 台中\n\n2\\. 台南'));
+  assert.ok(escaped('https://example.com/~me/a_b_c').includes('<https://example.com/~me/a_b_c>'));
   assert.match(file.name, /^threads-posts-.*\.md$/);
   assert.match(file.text, /^# Threads 收藏\n\n## @someone · 2026-05-\d{2} \d{2}:\d{2}\n/);
-  assert.ok(file.text.includes('\\# 標題  \n\\*星號\\* 和 \\[連結\\](x)  \nhttps://example.com/a_b_c'));
+  assert.ok(file.text.includes('\\# 標題  \n\\*星號\\* 和 \\[連結\\](x)  \n<https://example.com/a_b_c>'));
   assert.ok(file.text.includes('#兩個\\_字'));
   assert.ok(file.text.includes(`[在 Threads 查看](<${postLink}>)`));
   assert.ok(file.text.includes('\n\n---\n\n## @someone\n\n（無內文）\n\n[在 Threads'));

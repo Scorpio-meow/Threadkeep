@@ -79,28 +79,29 @@
 - **顏色與焦點樣式**：顏色一律定義在 `ui.css` 的 `:root`，用 `light-dark(淺色值, 深色值)` 同時給出兩種模式（`data-theme` 會改 `color-scheme`，所以手動選淺色或深色也會生效），文字對比兩種模式都至少 4.5:1。角色分工：墨黑 `--primary` 給主要按鈕、勾選框、開關與按下的分類；香檳金 `--accent` 給選中的卡片、焦點、分頁底線、進度條與重點數字；`--danger` 只給刪除、清除與失效。只靠背景色區分的狀態（例如選取、目前的分頁），要在 `@media (forced-colors: active)` 區塊用系統顏色補上外框。按鈕、連結、勾選框與輸入框的焦點一律是 `outline: 2px solid var(--focus)`（輸入框 `outline-offset: 0`），要確認沒有被 `overflow` 裁切。
 - **版面與字型**：先用 `ui.css` 現成的元件（`.btn` 各變體、`.field`、`.select`、`.check`、`.switch`、`.menu`、`.modal-*`、`.toast`、`.tag-chip`、`.badge`）。底色分 `--paper`、`--sheet`、`--raised`、`--wash` 幾階，線條用 0.5px 的 `--hairline`，圓角只用 6px（按鈕、欄位）與 10px（卡片、浮層），陰影只給浮層與滑過的卡片。字級只用 12、14、16、20px（`--fs-meta`、`--fs-ui`、`--fs-read`、`--fs-title`）；字重寫 `var(--fw-regular)` 到 `var(--fw-semibold)`，深色模式會自動減 40。內文字型是 Geist 與 Noto Sans TC，程式碼 Geist Mono，標題與數字用 `--font-display`（Playfair Display、Noto Serif TC），數字請加 `.num` 取得等高等寬數字。新的動態效果要在 `prefers-reduced-motion: reduce` 下關閉。
 - **聲音**：新增音效時把 Ogg Opus 檔放進 `sounds/`、登記到 `sound.js` 的 `SOUND_EFFECT_FILES`，只在真的成功或失敗時呼叫 `playSound`（使用者取消不播）；要在 Threads 頁面播放還得加進 `manifest.json` 的 `web_accessible_resources`。音效只能補充，畫面與 `#liveStatus` 仍要傳達同樣的結果。音源必須有明確的 CC0 或相容授權。
-- **內嵌碼主題**：存下的內嵌碼一律是 `data-theme="auto"`。新的寫入路徑請經過 `article-store.js` 的 `toArticleRecords`（內部呼叫 `withEmbedTheme`）或直接呼叫 `applyEmbedTheme`；讀取時 `loadArticleRecords` 會以 `rebuildStoredEmbedCodes` 用貼文網址重新產生已存的內嵌碼。要用網址產生內嵌碼時一律呼叫 `buildThreadsEmbedCode`，不要自己拼 HTML，它會先確認是 Threads 網址並跳脫字元。
+- **內嵌碼主題**：存下的內嵌碼一律是 `data-theme="auto"`。產生內嵌碼時一律呼叫 `article-store.js` 的 `buildThreadsEmbedCode`，不要自己拼 HTML，也不要沿用頁面或匯入檔裡的版本；它會先確認是 Threads 網址並跳脫字元。讀取時 `loadArticleRecords` 會以 `rebuildStoredEmbedCodes` 用貼文網址重新產生已存的內嵌碼。
 - **權限最小化**：新增 `permissions` 或 `host_permissions` 前請先在 Issue 說明理由。
 
 修改 `content.js` 的清洗函式（`cleanExtractedPostContent`、`isLikelyThreadsFallbackDescription`）時另外注意：
 
-- 擷取邏輯只有 `content.js` 一份。`dashboard.js` 的 `extractPostInfoFromPage` 注入背景分頁後，直接呼叫該分頁上 `content.js` 的 `findPostElementFromPostLink`、`extractPostContent` 與 `extractTags`；重新命名或改變這三個函式的參數時，要一併修改 `extractPostInfoFromPage`。`extractPostInfoFromPage` 唯一自己的擷取規則是頁面抓不到內文時改用 `og:description`，由 `tests/post-info.test.js` 測試；同一份測試也涵蓋 `applyActivePostInfo` 寫回時保留原有內文。
-- `content.js` 會注入所有 threads.com 框架，包括其他網站上的 Threads 內嵌 iframe。對父視窗送訊息一律先用 `getExtensionParentOrigin()` 確認父視窗是本擴充功能，並把它回傳的來源當成 `postMessage` 的目標，不要用 `'*'`；訊息只放型別與高度，不要放使用者資料，新訊息沿用 `THREADS_EMBED_` 前綴。
+- 擷取邏輯只有 `content.js` 一份。`dashboard.js` 的 `extractPostInfoFromPage` 注入背景分頁後，直接呼叫該分頁上 `content.js` 的 `findPostElementFromPostLink`、`readOriginalText`、`extractPostContent` 與 `extractTags`；重新命名或改變這些函式的參數時，要一併修改 `extractPostInfoFromPage`。`extractPostInfoFromPage` 唯一自己的擷取規則是讀不到原文、畫面上也沒有內文時改用 `og:description`，由 `tests/post-info.test.js` 測試；同一份測試也涵蓋 `applyActivePostInfo` 寫回時保留原有內文。
+- 內文優先由背景程式的 `readPostFromPage` 從 Threads 頁面自己的資料讀取，清洗函式只處理讀不到時的畫面文字。`readPostFromPage` 以 `world: 'MAIN'` 注入頁面執行，不能使用函式外的變數。
+- `content.js` 會注入所有 threads.com 框架，包括其他網站上的 Threads 內嵌 iframe。對父視窗送訊息一律先用 `getExtensionParentOrigin()` 確認父視窗是本擴充功能，並把它回傳的來源當成 `postMessage` 的目標，不要用 `'*'`；訊息只放型別、高度與內嵌頁自己的路徑，不要放使用者資料，新訊息沿用 `THREADS_EMBED_` 前綴。
 - [GitHub Pages 介紹頁](https://scorpio-meow.github.io/Threadkeep/)的互動示範會直接從 `main` 分支載入 `content.js` 並呼叫這兩個函式。重新命名或移除會讓示範失效，請一併修改 `docs/assets/js/cleaner-worker.js`。
 
 ## 手動測試清單
 
-`tests/` 的自動測試涵蓋內文清洗、匯入匯出、儲存按鈕、圖片影片儲存與版本號一致性，送出 PR 後 GitHub Actions 會自動執行。想先在本機執行，安裝 [Bun](https://bun.sh/) 後在專案根目錄輸入 `bun test tests/`。
+`tests/` 的自動測試涵蓋內文擷取與清洗、儲存按鈕、圖片影片儲存、匯入匯出（含更新匯出資料夾）、刪除與復原、更新寫回、舊資料搬移、預覽訊息驗證與版本號一致性，送出 PR 後 GitHub Actions 會自動執行。想先在本機執行，安裝 [Bun](https://bun.sh/) 後在專案根目錄輸入 `bun test tests/`。
 
 自動測試不會開啟真正的 Threads 頁面，送出 PR 前仍請依改動範圍手動驗證：
 
-- **擷取**：在動態牆、貼文頁與個人檔案頁各點一次 Threadkeep 按鈕與「分享」→「內嵌程式碼」，確認出現儲存提示，內文保留換行且不含 UI 雜訊；`/post/` 與 `/t/` 兩種網址都要能存。引用別人貼文的貼文要存到外層那一篇。每篇貼文只能有一顆按鈕，往下捲新載入的貼文也要有；存過的顯示打勾，在控制面板刪除後要變回未儲存；點按鈕不會打開貼文。
+- **擷取**：在動態牆、貼文頁與個人檔案頁各點一次 Threadkeep 按鈕與「分享」→「內嵌程式碼」，確認出現儲存提示，內文保留換行且不含 UI 雜訊；`/post/` 與 `/t/` 兩種網址都要能存。引用別人貼文的貼文要存到外層那一篇。Threads 自動翻譯的貼文要存下原文。每篇貼文只能有一顆按鈕，往下捲新載入的貼文也要有；存過的顯示打勾，在控制面板刪除後要變回未儲存；點按鈕不會打開貼文。
 - **圖片與影片**：分別儲存單圖、多圖輪播、有聲影片、圖片加影片，以及引用別人貼文的貼文，在預覽抽屜的「媒體」分頁確認數量與順序正確、影片有聲音、引用貼文的圖片沒有混進來。只有配樂的貼文不能多出一支影片。在「設定」刪除所有圖片後執行「更新貼文資料」，圖片要補回來。刪除貼文後按「復原」，媒體要還在；提示消失後用量要減少。
-- **內嵌主題**：存下的內嵌碼開頭要是 `<blockquote data-theme="auto"`。用 2.8.0（含）以前的版本各存一篇（或匯入一份含白色與深色內嵌碼的備份），升級後打開控制面板，兩篇都要變成 `data-theme="auto"`，內文、標籤與時間不變；再打開一次，主控台不能再出現「已將 N 篇貼文的內嵌程式碼改為「auto」主題」。匯入後立刻匯出，檔案裡也要是 `data-theme="auto"`。
+- **內嵌主題**：存下的內嵌碼開頭要是 `<blockquote data-theme="auto"`。用 2.8.0（含）以前的版本各存一篇（或匯入一份含白色與深色內嵌碼的備份），升級後打開控制面板，兩篇都要變成 `data-theme="auto"`，內文、標籤與時間不變；再打開一次，主控台不能再出現「已修正 N 篇貼文的網址或內嵌程式碼」。匯入後立刻匯出，檔案裡也要是 `data-theme="auto"`。
 - **Popup**：搜尋、6 種篩選、6 種排序、單篇刪除與復原、複製內嵌碼、「更多」選單的匯入（選檔與貼上）與六種匯出，以及「取消選取」後焦點回到「全選」。
 - **控制面板**：分類格與篇數、標籤雲與作者雲篩選（含「全部 N 個…」展開）、瀑布流在不同視窗寬度與「展開全文」後沒有重疊、批次勾選與半選狀態、批次列的刪除與復原、匯出選單的範圍標題、預覽抽屜（點作者名稱與卡片空白處開啟、`ESC`／點背景／關閉鈕關閉後焦點回到卡片、左右方向鍵、載入逾時與重新載入，以及 Threads 不提供內嵌的貼文會顯示中文錯誤提示而不是 Meta 的錯誤頁）。
 - **更新貼文資料**：暫停、繼續、停止；勾選與未勾選時的更新範圍；失效貼文的標記與恢復；更新後匯出完整備份，只開放登入者觀看的貼文應有 `"embeddable": false`，一般貼文為 `true`。
-- **匯入匯出**：合併與完全覆寫（含二次確認），三種 `.js` 與 JSON 匯出檔能再次匯入，JSON 也能貼上匯入。Markdown 與 CSV 用筆記軟體和 Excel 打開，確認換行與中文正常。控制面板的「含圖片和影片」要確認 `media/` 裡的檔案打得開、數量與「媒體」分頁相同，取消選擇資料夾時顯示「已取消匯出」。
+- **匯入匯出**：合併與完全覆寫（含二次確認），三種 `.js` 與 JSON 匯出檔能再次匯入，JSON 也能貼上匯入。Markdown 與 CSV 用筆記軟體和 Excel 打開，確認換行與中文正常。控制面板的「含圖片和影片」要確認 `media/` 裡的檔案打得開、數量與「媒體」分頁相同，取消選擇資料夾時顯示「已取消匯出」。再匯出一次並選剛才的 `Threadkeep-日期-時間` 資料夾，要顯示「已更新」，沒有變動的檔案不重寫。
 - **鍵盤與動態**：只用鍵盤完成上述操作，並在系統開啟「減少動態效果」時確認轉場、卡片淡入、背景流動與游標光斑都停用。點分類或標籤、刪除、按「復原」之後，焦點要留在附近的控制項，不會跳回頁首。
 - **外觀模式**：在控制面板右上角「設定」的「外觀」分別選跟隨系統、淺色、深色，並切換作業系統的淺色／深色設定，確認 Popup、控制面板與 Threads 頁面的通知都跟著改變；在 Windows 開啟高對比模式，確認焦點外框、勾選框與選取狀態看得到。
 - **提示**：滑鼠移到提示上時倒數暫停；用鍵盤把焦點移到「復原」按鈕時，提示不會消失。複製內嵌碼後，按鈕原地換成打勾（文字按鈕顯示「已複製」），2.5 秒後淡回。

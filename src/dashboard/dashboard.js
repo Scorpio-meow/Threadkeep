@@ -49,12 +49,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupModalListeners();
   setupStorageSync();
 });
-function pruneSelection() {
-  const ids = new Set(allArticles.map(a => a.id));
-  selectedArticleIds.forEach(id => {
-    if (!ids.has(id)) selectedArticleIds.delete(id);
-  });
-}
 function setupStorageSync() {
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== 'local') return;
@@ -237,24 +231,7 @@ function setupEventListeners() {
   articlesContainer.addEventListener('click', handleArticleListClick);
   articlesContainer.addEventListener('change', handleArticleListChange);
   document.getElementById('loadMoreContainer').addEventListener('click', handleLoadMoreClick);
-  document.getElementById('exportBtn').addEventListener('click', () => {
-    exportEmbedCodes(getExportTargetArticles(), selectedArticleIds.size > 0);
-  });
-  document.getElementById('exportFeaturedBtn').addEventListener('click', () => {
-    exportFeaturedData(getExportTargetArticles(), selectedArticleIds.size > 0);
-  });
-  document.getElementById('exportFullBtn').addEventListener('click', () => {
-    exportFullData(getExportTargetArticles(), selectedArticleIds.size > 0);
-  });
-  document.getElementById('exportJsonBtn').addEventListener('click', () => {
-    exportJson(getExportTargetArticles(), selectedArticleIds.size > 0);
-  });
-  document.getElementById('exportMarkdownBtn').addEventListener('click', () => {
-    exportMarkdown(getExportTargetArticles(), selectedArticleIds.size > 0);
-  });
-  document.getElementById('exportCsvBtn').addEventListener('click', () => {
-    exportCsv(getExportTargetArticles(), selectedArticleIds.size > 0);
-  });
+  setupExportButtons();
   document.getElementById('exportMediaBtn').addEventListener('click', () => {
     void exportMediaFolder([...getExportTargetArticles()]);
   });
@@ -421,12 +398,6 @@ function applyFilters({ keepRendered = false, announceResults = false } = {}) {
     announce(filteredArticles.length === 0 ? '找不到符合的貼文' : `找到 ${filteredArticles.length} 篇貼文`);
   }
 }
-function announceSelection() {
-  announce(selectedArticleIds.size > 0 ? `已選取 ${selectedArticleIds.size} 篇` : '已取消全部選取');
-}
-function sortArticles() {
-  filteredArticles = sortArticleList(filteredArticles, currentSort);
-}
 function renderArticles({ keepRendered = false } = {}) {
   const container = document.getElementById('articlesContainer');
   if (!container) return;
@@ -495,11 +466,6 @@ function appendArticleCards(container, count) {
   }
   return firstNewCard;
 }
-function renderMoreArticles() {
-  const container = document.getElementById('articlesContainer');
-  if (!container) return null;
-  return appendArticleCards(container, RENDER_BATCH_SIZE);
-}
 function refreshRenderedCard(article) {
   const container = document.getElementById('articlesContainer');
   const card = container ? container.querySelector(`.article-card[data-id="${CSS.escape(article.id)}"]`) : null;
@@ -535,17 +501,6 @@ const CARD_ICON_MARKUP = {
   delete: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 7 20 7"/><path d="M18 7v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V7"/><path d="M9 7V4h6v3"/></svg>',
   check: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>'
 };
-const cardIconCache = new Map();
-function cloneCardIcon(name) {
-  let icon = cardIconCache.get(name);
-  if (!icon) {
-    const template = document.createElement('template');
-    template.innerHTML = CARD_ICON_MARKUP[name];
-    icon = template.content.firstElementChild;
-    cardIconCache.set(name, icon);
-  }
-  return icon.cloneNode(true);
-}
 function createRowTime(article) {
   const useSavedTime = currentSort.startsWith('savedAt');
   const isoString = useSavedTime ? article.savedAt : article.timestamp;
@@ -731,12 +686,6 @@ function openPreviewFromRowClick(e) {
   if (selection && !selection.isCollapsed && card.contains(selection.anchorNode)) return;
   openPreviewModal(card.dataset.id);
 }
-function handleLoadMoreClick(e) {
-  if (!e.target.closest('[data-action="load-more"]')) return;
-  const firstNewCard = renderMoreArticles();
-  const firstFocusable = firstNewCard ? firstNewCard.querySelector('input, button, a') : null;
-  if (firstFocusable) firstFocusable.focus();
-}
 function handleArticleListChange(e) {
   const chk = e.target;
   if (!chk.classList.contains('article-checkbox')) return;
@@ -777,23 +726,6 @@ function updateSelectionUI() {
   selectAll.checked = allChecked;
   selectAll.indeterminate = someChecked && !allChecked;
 }
-function clearSelection() {
-  selectedArticleIds.clear();
-  syncRenderedSelection();
-  updateSelectionUI();
-  announceSelection();
-  document.getElementById('selectAllCheckbox').focus();
-}
-function toggleSelectAll(checked) {
-  if (checked) {
-    filteredArticles.forEach(a => selectedArticleIds.add(a.id));
-  } else {
-    filteredArticles.forEach(a => selectedArticleIds.delete(a.id));
-  }
-  syncRenderedSelection();
-  updateSelectionUI();
-  announceSelection();
-}
 async function copyTextToClipboard(text, successMessage, button) {
   try {
     await navigator.clipboard.writeText(text);
@@ -814,7 +746,14 @@ function showDeletedToast(message, deletedArticles, restoredMessage) {
 async function restoreArticles(deletedArticles, message) {
   const presentKeys = new Set(allArticles.map(getArticleStorageKey));
   const restorable = Object.values(toArticleRecords(deletedArticles.filter(a => !presentKeys.has(getArticleStorageKey(a)))));
-  await addArticlesBeforeSaving(restorable);
+  try {
+    await addArticlesBeforeSaving(restorable);
+  } catch (err) {
+    console.error('[Dashboard] 復原貼文失敗:', err);
+    void playSound('error');
+    showDeletedToast(`復原失敗，請再按一次復原：${err.message}`, deletedArticles, message);
+    return;
+  }
   applyFilters({ keepRendered: true });
   calculateStatistics();
   focusRestoredArticle(deletedArticles[0].id);
@@ -874,8 +813,28 @@ async function batchCopyEmbedCodes() {
     showToast('選取的貼文中不包含任何內嵌程式碼');
     return;
   }
-  const codes = targets.map(article => stripScriptTags(article.embedCode)).join('\n\n');
+  const codes = targets.map(article => article.embedCode).join('\n\n');
   await copyTextToClipboard(codes, `已批次複製 ${targets.length} 篇內嵌程式碼`, document.getElementById('batchCopyEmbedBtn'));
+}
+async function removeStoredArticles(articles) {
+  if (articles.length === 0) {
+    showToast('要刪除的貼文剛在別處刪除或重新儲存，這次沒有刪除任何貼文');
+    return false;
+  }
+  const removed = new Set(articles);
+  allArticles = allArticles.filter(a => !removed.has(a));
+  try {
+    await removeArticleRecords(articles);
+    return true;
+  } catch (err) {
+    const presentKeys = new Set(allArticles.map(getArticleStorageKey));
+    allArticles = sortArticlesBySavedAt([...allArticles, ...articles.filter(a => !presentKeys.has(getArticleStorageKey(a)))]);
+    calculateStatistics();
+    applyFilters({ keepRendered: true });
+    console.error('[Dashboard] 刪除貼文失敗:', err);
+    showToast('刪除失敗，貼文仍保留：' + (err.message || '請稍後再試'), { type: 'error' });
+    return false;
+  }
 }
 async function deleteArticle(articleId) {
   const article = allArticles.find(a => a.id === articleId);
@@ -887,8 +846,7 @@ async function deleteArticle(articleId) {
   );
   if (!confirmed) return;
   const deleted = allArticles.filter(a => a.id === articleId);
-  allArticles = allArticles.filter(a => a.id !== articleId);
-  await removeArticleRecords(deleted);
+  if (!await removeStoredArticles(deleted)) return;
   selectedArticleIds.delete(articleId);
   if (currentPreviewArticle && currentPreviewArticle.id === articleId) closePreviewModal();
   applyFilters({ keepRendered: true });
@@ -907,15 +865,14 @@ async function batchDeleteArticles() {
   if (!confirmed) return;
   const firstDeletedIndex = filteredArticles.findIndex(a => selectedArticleIds.has(a.id));
   const deleted = allArticles.filter(a => selectedArticleIds.has(a.id));
-  allArticles = allArticles.filter(a => !selectedArticleIds.has(a.id));
-  await removeArticleRecords(deleted);
+  if (!await removeStoredArticles(deleted)) return;
   if (currentPreviewArticle && deleted.some(a => a.id === currentPreviewArticle.id)) closePreviewModal();
   selectedArticleIds.clear();
   applyFilters({ keepRendered: true });
   calculateStatistics();
   if (isFocusLost()) focusArticleCardAt(firstDeletedIndex);
   void playSound('delete');
-  showDeletedToast(`已批次刪除 ${count} 篇貼文`, deleted, `已復原 ${count} 篇貼文`);
+  showDeletedToast(`已批次刪除 ${deleted.length} 篇貼文`, deleted, `已復原 ${deleted.length} 篇貼文`);
 }
 async function clearAllArticles() {
   if (allArticles.length === 0) {
@@ -929,10 +886,9 @@ async function clearAllArticles() {
   );
   if (!confirmed) return;
   const snapshot = [...allArticles];
-  allArticles = [];
-  filteredArticles = [];
+  if (!await removeStoredArticles(snapshot)) return;
+  cancelUpdateRequested = true;
   selectedArticleIds.clear();
-  await removeArticleRecords(snapshot);
   if (currentPreviewArticle) closePreviewModal();
   applyFilters();
   calculateStatistics();
@@ -1030,22 +986,26 @@ async function updateAllTimestamps() {
     }
   };
   window.addEventListener('pagehide', closeWorkerTabOnExit);
-  const pendingArticles = new Set();
+  const pendingResults = new Map();
   let persistFailed = false;
   async function flushPendingUpdates() {
-    if (pendingArticles.size === 0 || persistFailed) return;
+    if (pendingResults.size === 0 || persistFailed) return;
     try {
-      await mergeArticleUpdates([...pendingArticles]);
-      pendingArticles.clear();
+      const updated = allArticles.filter(a => pendingResults.has(a.id));
+      updated.forEach(a => pendingResults.get(a.id)(a));
+      await mergeArticleUpdates(updated);
+      pendingResults.clear();
     } catch (err) {
       persistFailed = true;
       cancelUpdateRequested = true;
       console.error('[Dashboard] 寫入更新結果失敗:', err);
       showToast('寫入更新結果失敗：' + (err.message || '請稍後再試'), { type: 'error' });
+      allArticles = await loadArticleRecords().catch(() => allArticles);
     }
   }
   let wasCancelled = false;
   try {
+    const queuedIds = new Set(articlesNeedingUpdate.map(a => a.id));
     for (const article of articlesNeedingUpdate) {
       if (cancelUpdateRequested) {
         console.log('[Dashboard] 使用者取消批次更新');
@@ -1057,6 +1017,7 @@ async function updateAllTimestamps() {
       while (isUpdatePaused && !cancelUpdateRequested) {
         await new Promise(resolve => setTimeout(resolve, 150));
       }
+      if (!allArticles.some(a => queuedIds.has(a.id))) cancelUpdateRequested = true;
       if (cancelUpdateRequested) {
         console.log('[Dashboard] 使用者取消批次更新');
         break;
@@ -1079,17 +1040,27 @@ async function updateAllTimestamps() {
           continue;
         }
         const postInfo = await fetchPostInfoWithReusableTab(tabId, article.postLink);
-        applyEmbeddableResult(article, await checkEmbeddableInTab(tabId, article.postLink));
         if (postInfo) {
+          const embedCheck = await checkEmbeddableInTab(tabId, article.postLink);
+          const applyResult = (target) => {
+            applyEmbeddableResult(target, embedCheck);
+            if (postInfo.status === 'expired') {
+              markArticleAsExpired(target, postInfo.reason);
+            } else if (postInfo.status === 'login-needed') {
+              clearArticleExpiredStatus(target);
+            } else {
+              applyActivePostInfo(target, postInfo);
+            }
+            searchTextCache.delete(target);
+          };
+          pendingResults.set(article.id, applyResult);
+          applyResult(allArticles.find(a => a.id === article.id) ?? article);
           if (postInfo.status === 'expired') {
-            markArticleAsExpired(article, postInfo.reason);
             failCount++;
           } else if (postInfo.status === 'login-needed') {
-            clearArticleExpiredStatus(article);
             loginNeededCount++;
             failCount++;
           } else {
-            applyActivePostInfo(article, postInfo);
             successCount++;
             if (!await backfillPostMedia(tabId, article.postLink)) mediaFailCount++;
           }
@@ -1102,13 +1073,11 @@ async function updateAllTimestamps() {
         await closeWorkerTab();
         failCount++;
       }
-      searchTextCache.delete(article);
-      pendingArticles.add(article);
-      if (pendingArticles.size >= UPDATE_PERSIST_BATCH_SIZE) {
+      if (pendingResults.size >= UPDATE_PERSIST_BATCH_SIZE) {
         await flushPendingUpdates();
       }
       calculateStatistics();
-      refreshRenderedCard(article);
+      allArticles.filter(a => a.id === article.id).forEach(refreshRenderedCard);
       if (activeProgressToast) {
         activeProgressToast.update(`更新進度: ${currentIndex}/${articlesNeedingUpdate.length} (成功: ${successCount}, 失敗: ${failCount})`);
       }
@@ -1124,13 +1093,15 @@ async function updateAllTimestamps() {
     if (updateControlsContainer) updateControlsContainer.classList.add('is-hidden');
     if (updateBtn) updateBtn.classList.remove('is-hidden');
     if (updatingStatItem) updatingStatItem.classList.add('is-hidden');
-    selectedArticleIds.clear();
+    if (isBatch) articlesNeedingUpdate.forEach(a => selectedArticleIds.delete(a.id));
     calculateStatistics();
     applyFilters({ keepRendered: true });
     if (!persistFailed && !wasCancelled) void playSound('complete');
     const resultNote = (mediaFailCount > 0 ? `，${mediaFailCount} 篇的圖片或影片沒有抓完整` : '') +
       (loginNeededCount > 0 ? `。其中 ${loginNeededCount} 篇要在這個瀏覽器登入 Threads 才能更新` : '');
-    if (currentIndex < articlesNeedingUpdate.length && wasCancelled) {
+    if (persistFailed) {
+      activeProgressToast?.dismiss();
+    } else if (currentIndex < articlesNeedingUpdate.length && wasCancelled) {
       const msg = `更新已中途停止！已處理: ${currentIndex}/${articlesNeedingUpdate.length} (成功: ${successCount}, 失敗/失效: ${failCount})${resultNote}`;
       if (activeProgressToast) {
         activeProgressToast.finish(msg);
@@ -1164,7 +1135,7 @@ async function fetchPostInfoWithReusableTab(tabId, postLink) {
 }
 async function backfillPostMedia(tabId, postLink) {
   try {
-    const { failed, error } = await chrome.runtime.sendMessage({ type: SAVE_MEDIA_MESSAGE, tabId, postLink, onlyMissing: true });
+    const { failed, error } = await chrome.runtime.sendMessage({ type: SAVE_MEDIA_MESSAGE, tabId, postLink });
     if (error) throw new Error(error);
     return failed === 0;
   } catch (err) {
@@ -1274,6 +1245,7 @@ async function extractPostInfoFromPage(requestedPostLink, requestedPostId, check
   const isMediaPlaceholderSummary = (text) => /^[▓\s]+$/.test(text);
   const isContentScriptReady = () => typeof findPostElementFromPostLink === 'function' &&
     typeof extractPostContent === 'function' &&
+    typeof readOriginalText === 'function' &&
     typeof extractTags === 'function';
   return new Promise((resolve) => {
     const check = () => {
@@ -1294,49 +1266,24 @@ async function extractPostInfoFromPage(requestedPostLink, requestedPostId, check
       if (!requestedPostElement) {
         return false;
       }
-      let datetime = null;
-      let title = '';
-      const timeElement = requestedPostElement.querySelector('time[datetime]') || document.querySelector('time[datetime]');
-      if (timeElement) {
-        datetime = timeElement.getAttribute('datetime');
-        title = timeElement.getAttribute('title') || '';
-      }
-      if (!datetime) {
-        const metaTime = document.querySelector('meta[property="article:published_time"]');
-        if (metaTime) {
-          datetime = metaTime.getAttribute('content');
-        }
-      }
-      if (!datetime) {
-        const scripts = document.querySelectorAll('script[type="application/ld+json"]');
-        for (const script of scripts) {
-          try {
-            const jsonData = JSON.parse(script.textContent);
-            if (jsonData.datePublished) {
-              datetime = jsonData.datePublished;
-              break;
-            }
-          } catch (e) { }
-        }
-      }
+      const timeElement = requestedPostElement.querySelector('time[datetime]');
+      const datetime = timeElement.getAttribute('datetime');
+      const title = timeElement.getAttribute('title') || '';
       const metaDescription = document.querySelector('meta[property="og:description"]')?.getAttribute('content') || '';
       const summaryContent = isPlatformPlaceholderSummary(metaDescription) || isMediaPlaceholderSummary(metaDescription) ? '' : metaDescription.replaceAll(String.fromCharCode(0xF000), '@').trim();
-      const content = extractPostContent(requestedPostElement) || (datetime ? summaryContent : '');
-      if (!datetime && !content && isPlatformPlaceholderSummary(metaDescription)) {
-        resolve(createExpiredPostResult('fallback-summary'));
-        return true;
-      }
-      if (datetime || content) {
+      const content = extractPostContent(requestedPostElement) || summaryContent;
+      void readOriginalText(requestedPostLink).then((originalText) => {
+        const text = originalText ?? content;
         resolve({
           status: 'active',
           datetime,
           title,
-          content,
-          tags: extractTags(content, requestedPostElement)
+          content: text,
+          isOriginalText: originalText !== null,
+          tags: extractTags(text, requestedPostElement)
         });
-        return true;
-      }
-      return false;
+      });
+      return true;
     };
     let lastCheckAt = 0;
     let trailingTimer = null;
@@ -1406,7 +1353,7 @@ function applyActivePostInfo(article, postInfo) {
     article.timestamp = postInfo.datetime;
     article.timestampTitle = postInfo.title || '';
   }
-  const keepsSavedText = !postInfo.content && !!article.content;
+  const keepsSavedText = !postInfo.isOriginalText && !!article.content;
   if (!keepsSavedText && typeof postInfo.content === 'string' && !postInfo.content.includes('加入 Threads 即可分享意見')) {
     article.content = postInfo.content;
   }
@@ -1415,9 +1362,6 @@ function applyActivePostInfo(article, postInfo) {
   }
   article.timestampUpdatedAt = new Date().toISOString();
 }
-function getExportTargetArticles() {
-  return getExportTargets(allArticles, filteredArticles, selectedArticleIds);
-}
 async function handleImportFile(event) {
   const file = event.target.files[0];
   if (!file) return;
@@ -1425,7 +1369,7 @@ async function handleImportFile(event) {
   try {
     const importedArticles = await readImportFile(file);
     if (importedArticles.length === 0) {
-      showToast('檔案中沒有可匯入的資料');
+      showToast('檔案中沒有可匯入的資料', { type: 'error' });
       return;
     }
     const mode = await showImportModal(importedArticles.length);
@@ -1433,6 +1377,9 @@ async function handleImportFile(event) {
       showToast('已取消匯入');
       return;
     }
+    allArticles = await loadArticleRecords();
+    applyFilters({ keepRendered: true });
+    calculateStatistics();
     if (mode === 'merge') {
       const newArticles = getNewImportedArticles(allArticles, importedArticles);
       if (newArticles.length === 0) {
@@ -1444,6 +1391,7 @@ async function handleImportFile(event) {
     } else if (mode === 'overwrite') {
       const previousKeys = allArticles.map(getArticleStorageKey);
       allArticles = await replaceAllArticleRecords(allArticles, importedArticles);
+      cancelUpdateRequested = true;
       void discardOrphanMedia(previousKeys);
       showToast(`已匯入 ${allArticles.length} 筆資料（取代原有資料）`);
     }
@@ -1475,9 +1423,9 @@ function setupPreviewModalListeners() {
   const previewCopyEmbedBtn = document.getElementById('previewCopyEmbedBtn');
   previewCopyEmbedBtn.addEventListener('click', () => {
     if (!currentPreviewArticle) return;
-    const blockquoteOnly = stripScriptTags(currentPreviewArticle.embedCode || buildThreadsEmbedCode(currentPreviewArticle.postLink));
-    if (blockquoteOnly) {
-      copyTextToClipboard(blockquoteOnly, '內嵌代碼已複製', previewCopyEmbedBtn);
+    const embedCode = currentPreviewArticle.embedCode || buildThreadsEmbedCode(currentPreviewArticle.postLink);
+    if (embedCode) {
+      copyTextToClipboard(embedCode, '內嵌代碼已複製', previewCopyEmbedBtn);
     } else {
       showToast('無內嵌代碼可複製');
     }
@@ -1496,7 +1444,9 @@ function setupPreviewModalListeners() {
         } catch (_) { }
       }
       if (data && data.type === 'THREADS_EMBED_ERROR') {
+        if (!currentPreviewArticle || !isSameThreadsPostLink(currentPreviewArticle.postLink, data.path)) return;
         clearTimeout(previewLoadTimer);
+        iframe.onload = null;
         setPreviewState('error', 'Threads 不提供這篇貼文的內嵌卡片，可能是貼文已刪除、不公開，或只開放登入的使用者觀看（例如被列為敏感內容）。若是後者，在這個瀏覽器登入 Threads 後重新載入即可預覽；內嵌碼放到網站上時，未登入 Threads 或封鎖第三方 Cookie 的訪客也會看到錯誤。也可以切換到「媒體」或「原始碼與中繼資料」查看已儲存的內容，或按下方「在 Threads 開啟」。');
         return;
       }
@@ -1689,8 +1639,6 @@ function renderEmbedPane(article) {
   iframe.src = sanitizeUrl(embedUrl);
   iframe.onload = () => {
     clearTimeout(previewLoadTimer);
-    const wrapper = document.getElementById('previewIframeWrapper');
-    if (wrapper && wrapper.dataset.state === 'error') return;
     setPreviewState('ready');
   };
   iframe.onerror = () => {
@@ -1715,7 +1663,7 @@ function formatFileSize(bytes) {
   return `${Math.ceil(bytes / 1024)} KB`;
 }
 function getMediaFileName(article, file, number) {
-  const author = article.author.replace(/^@/, '').replace(/[\\/:*?"<>|\s]+/g, '_');
+  const author = (article.author || '').replace(/^@/, '').replace(/[\\/:*?"<>|\s]+/g, '_').replace(/^(con|prn|aux|nul|com\d|lpt\d)\./i, '$1_');
   const extension = file.blob.type.split('/')[1].replace('jpeg', 'jpg');
   return `${author}_${extractThreadsPostIdFromLink(article.postLink)}_${number}.${extension}`;
 }
@@ -1744,7 +1692,7 @@ function createMediaItem(article, file, number, total) {
   const download = document.createElement('a');
   download.className = 'btn btn-sm';
   download.href = url;
-  download.download = getMediaFileName(article, file, number);
+  download.download = getMediaFileName(article, file, file.position + 1);
   download.textContent = '下載';
   download.setAttribute('aria-label', `下載${label}`);
   const caption = document.createElement('figcaption');
@@ -1781,6 +1729,38 @@ async function writeExportFile(folder, name, content) {
   await writable.write(content);
   await writable.close();
 }
+const EXPORT_FOLDER_PATTERN = /^Threadkeep-\d{8}-\d{6}$/;
+async function findExportedFile(folder, name) {
+  try {
+    return await (await folder.getFileHandle(name)).getFile();
+  } catch (err) {
+    if (err.name === 'NotFoundError') return null;
+    throw err;
+  }
+}
+async function readExportedRecords(folder) {
+  const file = await findExportedFile(folder, 'posts.json');
+  if (!file || file.size === 0) return [];
+  let records = null;
+  try {
+    records = JSON.parse(await file.text());
+  } catch (err) {
+    console.error('[Dashboard] 讀不到資料夾裡的 posts.json:', err);
+  }
+  if (!Array.isArray(records) || !records.every(record => record && typeof record === 'object')) {
+    throw new Error('資料夾裡的 posts.json 讀不出貼文，所以沒有寫入任何檔案。請先移走這個檔案，或選別的資料夾');
+  }
+  return records;
+}
+function getExportRecordKey({ postLink, author, content, savedAt }) {
+  return getArticleStorageKey({ postLink, id: JSON.stringify([postLink, author, content, savedAt]) });
+}
+function mergeMediaNames(names, previousNames) {
+  const getEnding = name => String(name).split('_').pop();
+  const covered = new Set(names.map(getEnding));
+  return [...names, ...[previousNames ?? []].flat().filter(name => !covered.has(getEnding(name)))]
+    .sort((a, b) => parseInt(getEnding(a), 10) - parseInt(getEnding(b), 10));
+}
 async function exportMediaFolder(articles) {
   if (isExportingMedia) {
     showToast('正在匯出圖片和影片，請等這次完成');
@@ -1798,26 +1778,64 @@ async function exportMediaFolder(articles) {
       showToast('這次匯出的貼文沒有存下圖片或影片');
       return;
     }
-    const parent = await window.showDirectoryPicker({ id: 'threadkeep-export', mode: 'readwrite', startIn: 'documents' });
-    const folderName = `Threadkeep-${formatExportTime(new Date()).replace(/[-:]/g, '').replace(' ', '-')}`;
-    const folder = await parent.getDirectoryHandle(folderName, { create: true });
+    const picked = await window.showDirectoryPicker({ id: 'threadkeep-export', mode: 'readwrite', startIn: 'documents' });
+    const isUpdate = EXPORT_FOLDER_PATTERN.test(picked.name);
+    const previousRecords = isUpdate ? await readExportedRecords(picked) : [];
+    const previousMedia = new Map(previousRecords.map(record => [getExportRecordKey(record), record.media]));
+    const folderName = isUpdate ? picked.name : `Threadkeep-${formatExportTime(new Date()).replace(/[-:]/g, '').replace(' ', '-')}`;
+    const folder = isUpdate ? picked : await picked.getDirectoryHandle(folderName, { create: true });
     const mediaFolder = await folder.getDirectoryHandle('media', { create: true });
     const records = getFullExportData(articles);
-    let fileCount = 0;
+    let writtenCount = 0;
+    let unchangedCount = 0;
+    let failedCount = 0;
     progress = createProgressToast('正在匯出圖片和影片，請不要關閉這個分頁…');
     for (const [index, article] of articles.entries()) {
       progress.update(`正在匯出圖片和影片，請不要關閉這個分頁… (${index + 1}/${articles.length} 篇)`);
       const names = [];
-      for (const file of await getPostMedia(getArticleStorageKey(article))) {
-        const name = getMediaFileName(article, file, names.length + 1);
-        await writeExportFile(mediaFolder, name, file.blob);
-        names.push(`media/${name}`);
+      const files = await getPostMedia(getArticleStorageKey(article)).catch((err) => {
+        failedCount++;
+        console.error('[Dashboard] 讀不到這篇貼文的圖片和影片:', article.postLink, err);
+        return [];
+      });
+      for (const file of files) {
+        let name = getMediaFileName(article, file, file.position + 1);
+        let isNewFile = false;
+        try {
+          let existing = await findExportedFile(mediaFolder, name);
+          if (existing?.size > 0 && existing.size !== file.blob.size) {
+            name = name.replace(/\.\w+$/, extension => `-${file.blob.size}${extension}`);
+            existing = await findExportedFile(mediaFolder, name);
+          }
+          isNewFile = !existing;
+          if (existing?.size === file.blob.size) {
+            unchangedCount++;
+          } else {
+            await writeExportFile(mediaFolder, name, file.blob);
+            writtenCount++;
+          }
+          names.push(`media/${name}`);
+        } catch (err) {
+          failedCount++;
+          console.error('[Dashboard] 這個檔案沒有匯出:', name, err);
+          if (isNewFile) await mediaFolder.removeEntry(name).catch(() => {});
+        }
       }
-      records[index].media = names;
-      fileCount += names.length;
+      records[index].media = mergeMediaNames(names, previousMedia.get(getExportRecordKey(records[index])));
     }
+    const exportedKeys = new Set(records.map(getExportRecordKey));
+    records.push(...previousRecords.filter(record => !exportedKeys.has(getExportRecordKey(record))));
     await writeExportFile(folder, 'posts.json', JSON.stringify(records, null, 4));
-    progress.finish(`已匯出 ${articles.length} 篇貼文、${fileCount} 個圖片和影片到「${folderName}」資料夾`);
+    const result = isUpdate
+      ? `已更新「${folderName}」：共 ${records.length} 篇貼文，新寫入 ${writtenCount} 個圖片和影片，${unchangedCount} 個沒有變動`
+      : `已匯出 ${articles.length} 篇貼文、${writtenCount} 個圖片和影片到「${folderName}」資料夾`;
+    const message = result + (failedCount > 0 ? `，另有 ${failedCount} 個檔案讀取或寫入失敗，沒有匯出` : '');
+    if (writtenCount + unchangedCount === 0) {
+      progress.dismiss();
+      showToast(message, { type: 'error' });
+      return;
+    }
+    progress.finish(message);
     void playSound('complete');
   } catch (err) {
     progress?.dismiss();

@@ -230,8 +230,9 @@ function formatExportTime(value) {
 }
 function escapeMarkdown(text) {
   return text
-    .replace(/https?:\/\/[^\s<>]+|[\\`*_[\]<>]/g, match => (match.length > 1 ? match : `\\${match}`))
+    .replace(/https?:\/\/(?:\([^\s<>()，。、！？；：（）「」『』【】《》〈〉]*\)|[^\s<>()，。、！？；：（）「」『』【】《》〈〉])+(?<![[\]\\`*.,;:!?'"])|[\\`*_~|[\]<>]/g, match => (match.length > 1 ? `<${match}>` : `\\${match}`))
     .replace(/^(\s*)(#{1,6}\s|[-=]+\s*$)/gm, '$1\\$2')
+    .replace(/^(\s*\d+)(?=[.)](?:\s|$))/gm, '$1\\')
     .replace(/([^\n])\n(?=[^\n])/g, '$1  \n');
 }
 function buildMarkdown(articles) {
@@ -281,26 +282,7 @@ function readJsonPosts(content) {
 }
 function parseJsEmbedFile(content) {
   const jsonPosts = readJsonPosts(content);
-  if (jsonPosts) {
-    return validateImportedArticles(jsonPosts).map(item => {
-      return {
-        id: item.id,
-        content: item.content || '',
-        author: item.author || '',
-        postLink: item.postLink || '',
-        embedCode: item.embedCode,
-        timestamp: item.timestamp || '',
-        timestampTitle: item.timestampTitle || '',
-        tags: item.tags || [],
-        savedAt: item.savedAt || new Date().toISOString(),
-        status: item.status || '',
-        expiredAt: item.expiredAt || '',
-        expiredReason: item.expiredReason || '',
-        expiredCheckedAt: item.expiredCheckedAt || '',
-        ...pickEmbeddableFields(item)
-      };
-    });
-  }
+  if (jsonPosts) return validateImportedArticles(jsonPosts);
   const articles = [];
   const arrayMatch = content.match(/(?:const\s+)?posts\s*=\s*\[([\s\S]*?)\];/);
   if (arrayMatch) {
@@ -310,10 +292,10 @@ function parseJsEmbedFile(content) {
     while ((match = embedCodeRegex.exec(arrayContent)) !== null) {
       const embedCode = match[1].replace(/\\'/g, "'").replace(/\\\\/g, '\\');
       const linkMatch = embedCode.match(/data-text-post-permalink="([^"]+)"/);
-      const postLink = linkMatch ? linkMatch[1] : '';
+      const postLink = linkMatch ? unescapeHtml(linkMatch[1]) : '';
       if (postLink) {
         const usernameMatch = postLink.match(/threads\.(?:com|net)\/@([^\/]+)/);
-        const username = usernameMatch ? `@${usernameMatch[1]}` : '匯入的貼文';
+        const username = usernameMatch ? usernameMatch[1] : '匯入的貼文';
         articles.push({
           id: createImportId(),
           content: '',
@@ -349,7 +331,8 @@ function validateImportedArticles(items) {
   return items.map(normalizeImportedArticle);
 }
 function normalizeImportedArticle(item) {
-  const article = Object.fromEntries(Object.entries(item).filter(([key, value]) => key !== 'media' && value != null));
+  const article = Object.fromEntries(['id', 'tags', 'embeddable', ...IMPORT_TEXT_FIELDS].filter(field => item[field] != null).map(field => [field, item[field]]));
+  const hasPostCode = getArticleStorageKey({ postLink: article.postLink, id: '' }) !== `${ARTICLE_KEY_PREFIX}id:`;
   return {
     content: '',
     author: '',
@@ -359,11 +342,16 @@ function normalizeImportedArticle(item) {
     savedAt: new Date().toISOString(),
     ...article,
     embedCode: article.embedCode ? buildThreadsEmbedCode(article.postLink) : '',
-    id: article.id === undefined || article.id === '' ? createImportId() : String(article.id)
+    id: hasPostCode || article.id === undefined || article.id === '' ? createImportId() : String(article.id)
   };
 }
 function parseJsonBackup(content) {
-  const jsonData = JSON.parse(content);
+  let jsonData;
+  try {
+    jsonData = JSON.parse(content);
+  } catch (cause) {
+    throw new Error('JSON 內容不完整或格式錯誤', { cause });
+  }
   if (Array.isArray(jsonData)) return validateImportedArticles(jsonData);
   if (jsonData && Array.isArray(jsonData.savedArticles)) return validateImportedArticles(jsonData.savedArticles);
   throw new Error('無效的 JSON 格式');
@@ -372,10 +360,78 @@ function parsePastedText(text) {
   return /^\s*[[{]/.test(text) ? parseJsonBackup(text) : parseJsEmbedFile(text);
 }
 async function readImportFile(file) {
-  const content = await file.text();
-  return file.name.endsWith('.json') ? parseJsonBackup(content) : parseJsEmbedFile(content);
+  return parsePastedText(await file.text());
 }
 function getNewImportedArticles(currentArticles, importedArticles) {
   const existingKeys = new Set(currentArticles.map(getArticleStorageKey));
   return Object.values(toArticleRecords(importedArticles)).filter(a => !existingKeys.has(getArticleStorageKey(a)));
+}
+const cardIconCache = new Map();
+function cloneCardIcon(name) {
+  let icon = cardIconCache.get(name);
+  if (!icon) {
+    const template = document.createElement('template');
+    template.innerHTML = CARD_ICON_MARKUP[name];
+    icon = template.content.firstElementChild;
+    cardIconCache.set(name, icon);
+  }
+  return icon.cloneNode(true);
+}
+function pruneSelection() {
+  const ids = new Set(allArticles.map(a => a.id));
+  selectedArticleIds.forEach(id => {
+    if (!ids.has(id)) selectedArticleIds.delete(id);
+  });
+}
+function announceSelection() {
+  announce(selectedArticleIds.size > 0 ? `已選取 ${selectedArticleIds.size} 篇` : '已取消全部選取');
+}
+function sortArticles() {
+  filteredArticles = sortArticleList(filteredArticles, currentSort);
+}
+function renderMoreArticles() {
+  const container = document.getElementById('articlesContainer');
+  if (!container) return null;
+  return appendArticleCards(container, RENDER_BATCH_SIZE);
+}
+function handleLoadMoreClick(e) {
+  if (!e.target.closest('[data-action="load-more"]')) return;
+  const firstNewCard = renderMoreArticles();
+  const firstFocusable = firstNewCard ? firstNewCard.querySelector('input, button, a') : null;
+  if (firstFocusable) firstFocusable.focus();
+}
+function toggleSelectAll(checked) {
+  if (checked) {
+    filteredArticles.forEach(a => selectedArticleIds.add(a.id));
+  } else {
+    filteredArticles.forEach(a => selectedArticleIds.delete(a.id));
+  }
+  syncRenderedSelection();
+  updateSelectionUI();
+  announceSelection();
+}
+function clearSelection() {
+  selectedArticleIds.clear();
+  syncRenderedSelection();
+  updateSelectionUI();
+  announceSelection();
+  document.getElementById('selectAllCheckbox').focus();
+}
+function getExportTargetArticles() {
+  return getExportTargets(allArticles, filteredArticles, selectedArticleIds);
+}
+function setupExportButtons() {
+  const exporters = {
+    exportBtn: exportEmbedCodes,
+    exportFeaturedBtn: exportFeaturedData,
+    exportFullBtn: exportFullData,
+    exportJsonBtn: exportJson,
+    exportMarkdownBtn: exportMarkdown,
+    exportCsvBtn: exportCsv
+  };
+  Object.entries(exporters).forEach(([buttonId, exportArticles]) => {
+    document.getElementById(buttonId).addEventListener('click', () => {
+      exportArticles(getExportTargetArticles(), selectedArticleIds.size > 0);
+    });
+  });
 }

@@ -1,15 +1,4 @@
-if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-  if (!window.__threadsSaverInitialized) {
-    window.__threadsSaverInitialized = true;
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', init);
-    } else {
-      init();
-    }
-  } else {
-    init();
-  }
-}
+if (typeof window !== 'undefined') init();
 function isExtensionAlive() {
   try {
     return typeof chrome !== 'undefined' && !!chrome.runtime && !!chrome.runtime.id;
@@ -55,7 +44,7 @@ function handleEmbedFrameResize() {
   const parentOrigin = getExtensionParentOrigin();
   if (!parentOrigin) return;
   if (location.pathname.includes('/embed') && !document.querySelector('.Embed, [class*="EmbedContainer"]')) {
-    window.parent.postMessage({ type: 'THREADS_EMBED_ERROR' }, parentOrigin);
+    window.parent.postMessage({ type: 'THREADS_EMBED_ERROR', path: location.pathname }, parentOrigin);
     return;
   }
   const findEmbedElement = () => document.querySelector('.Embed') ||
@@ -126,15 +115,6 @@ function init() {
     handleEmbedFrameResize();
     return;
   }
-  if (!document.body) {
-    console.warn('[Threadkeep] document.body 不存在，延遲初始化');
-    setTimeout(init, 500);
-    return;
-  }
-  if (window.__threadsSaverListening) {
-    return;
-  }
-  window.__threadsSaverListening = true;
   document.addEventListener('click', handleEmbedTriggerClick, true);
   const observer = new MutationObserver(schedulePageCheck);
   observer.observe(document.body, {
@@ -155,11 +135,16 @@ async function trackThemePreference() {
     }
   });
 }
-function isSinglePostPage() {
-  const path = window.location.pathname;
-  return path.includes('/post/') || /^\/t\/[^\/]+/.test(path);
+function isInQuotedPost(element, postElement) {
+  const card = element.closest('[data-pressable-container]:has(time[datetime])');
+  return !!card && card !== postElement && postElement.matches('[data-pressable-container]') && postElement.contains(card);
 }
-function extractContentFromDOM(container) {
+function getFullLinkUrl(link) {
+  const { hostname, searchParams } = new URL(link.href);
+  return (hostname === 'l.threads.com' && searchParams.get('u')) || link.href;
+}
+function extractPostContent(container) {
+  const postLink = getPostLinkFromPostElement(container);
   const pagelet0 = container.querySelector('[data-pagelet="threads_post_page_0"]');
   const postPage0 = pagelet0 && pagelet0.textContent.trim() ? pagelet0 : null;
   const searchRoot = postPage0 || container;
@@ -183,9 +168,9 @@ function extractContentFromDOM(container) {
     if (el.closest('button') || el.closest('[role="button"]')) return false;
     if (el.closest('[contenteditable="true"]')) return false;
     if (el.closest('time') || el.querySelector('time')) return false;
-    if (el.closest('a[href*="/post/"]') || el.closest('a[href*="/t/"]') || el.querySelector('a[href*="/post/"]') || el.querySelector('a[href*="/t/"]')) return false;
-    if (el.closest('a[href*="/@"]')) return false;
-    if (el.closest('a[href*="/search"]')) return false;
+    if (isInQuotedPost(el, container)) return false;
+    const isInOwnLink = !!postLink && el.closest('a[href]')?.href.split(/[?#]/)[0] === postLink;
+    if (!isInOwnLink && el.closest('a[href]')) return false;
     if (el.closest('picture') || el.closest('video') || el.closest('canvas') || el.closest('[aria-roledescription="slide"]') || el.querySelector('img:not([aria-hidden="true"]), video, picture, canvas')) return false;
     if (el.closest('.x6s0dn4.xmixu3c.x78zum5.xsag5q8.x1y1aw1k')) return false;
     if (!postPage0 && !el.closest('[data-pressable-container]')) return false;
@@ -199,8 +184,11 @@ function extractContentFromDOM(container) {
     }
     return true;
   });
+  const isAuthorParagraph = el => candidateContainers.some(other =>
+    other.parentElement !== el.parentElement && other.parentElement.parentElement === el.parentElement.parentElement
+  ) && !ORIGINAL_LANGUAGE_PATTERN.test(el.textContent.trim());
   const replyBoundary = !postPage0
-    ? candidateContainers.find(el => /^回覆.+[…\.]{1,3}$/.test(el.textContent.trim()))
+    ? candidateContainers.find(el => !isAuthorParagraph(el) && /^回覆\s*@?[\w.]+[…\.]{1,3}$/.test(el.textContent.trim()))
     : null;
   const beforeReply = replyBoundary
     ? candidateContainers.filter(el =>
@@ -225,24 +213,18 @@ function extractContentFromDOM(container) {
           btn.remove();
         }
       }
-      return (clone.innerText || clone.textContent || '').trim();
+      for (const link of clone.querySelectorAll('a[href]')) {
+        if (link.textContent.trim().endsWith('…')) link.textContent = getFullLinkUrl(link);
+      }
+      const text = cleanExtractedPostContent((clone.innerText || clone.textContent || '').trim());
+      return isAuthorParagraph(el) || !isLikelyThreadsFallbackDescription(text) ? text : '';
     })
-    .map(text => cleanExtractedPostContent(text))
-    .filter(text => text && !isLikelyThreadsFallbackDescription(text))
-    .filter((text, index, array) => array.indexOf(text) === index);
-  return cleanExtractedPostContent(candidates.join('\n\n'));
+    .filter(Boolean);
+  return candidates.join('\n\n');
 }
 function cleanExtractedPostContent(rawText) {
   if (!rawText || typeof rawText !== 'string') return '';
-  let cleaned = rawText
-    .replace(/[\u00a0\u2000-\u200b\u2028\u2029]/g, ' ')
-    .replace(/(?:[\r\n\s])*\b\d+\s*[\r\n\s]*[\/／]\s*[\r\n\s]*\d+\b(?:\s*[•·]\s*[\u4e00-\u9fa5\w]+)?\s*$/g, '')
-    .replace(/^\s*\b\d+\s*[\r\n\s]*[\/／]\s*[\r\n\s]*\d+\b(?:\s*[•·]\s*[\u4e00-\u9fa5\w]+)?(?:[\r\n\s])*/g, '')
-    .replace(/(?:[\r\n\s])*(?:查看|隱藏)?翻譯\s*$/g, '')
-    .replace(/(?:[\r\n\s])*(?:See|Hide)?\s*translation\s*$/gi, '')
-    .replace(/(?:[\r\n\s])*查看原文\s*$/g, '')
-    .trim();
-  const lines = cleaned.split(/\r?\n/);
+  const lines = rawText.replace(/[\u00a0\u2000-\u200b\u2028\u2029]/g, ' ').trim().split(/\r?\n/);
   const filteredLines = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
@@ -252,16 +234,7 @@ function cleanExtractedPostContent(rawText) {
       }
       continue;
     }
-    if (isLikelyThreadsFallbackDescription(line)) {
-      continue;
-    }
-    if (/^[\/／]$/.test(line)) {
-      if (filteredLines.length > 0 && /^\d+$/.test(filteredLines[filteredLines.length - 1].trim())) {
-        filteredLines.pop();
-      }
-      if (i + 1 < lines.length && /^\d+$/.test(lines[i + 1].trim())) {
-        i++;
-      }
+    if (matchesThreadsText(line, THREADS_LINE_PATTERNS)) {
       continue;
     }
     filteredLines.push(lines[i]);
@@ -274,11 +247,26 @@ function cleanExtractedPostContent(rawText) {
   }
   return filteredLines.join('\n');
 }
-function isLikelyThreadsFallbackDescription(text) {
+const ORIGINAL_LANGUAGE_PATTERN = /^(?:原文[：:]\s*[\u4e00-\u9fa5]+[文語]|[·•])$/;
+const THREADS_LINE_PATTERNS = [
+  /^\d[\d,.]*\s*(?:萬|千)?\s*次瀏覽$/i,
+  /^(?:查看翻譯|隱藏翻譯|查看原文)$/,
+  /^(?:See|Hide)\s*translation$/i,
+  /^\d[\d,.]*\s*位粉絲\s*•\s*\d[\d,.]*\s*則串文$/i,
+  /^\d[\d,.]*\s*followers\s*•\s*\d[\d,.]*\s*threads$/i,
+  /^查看\s*@[\w.]+\s*參與的最新對話[。.]?$/i,
+  /^See\s*what\s*@[\w.]+\s*is\s*saying\s*on\s*Threads\.?$/i,
+  /^在貼文中提及\s*@meta\.ai\s*，即可在這裡獲得解答[。.]?$/i
+];
+function matchesThreadsText(text, patterns) {
   const normalizedText = String(text).replace(/\s+/g, ' ').trim();
-  return [
-    /^\d[\d,.]*\s*(?:萬|千)?\s*次?瀏覽$/i,
-    /^回覆[\s\S]*[…\.]{1,3}$/i,
+  return patterns.some(pattern => pattern.test(normalizedText));
+}
+function isLikelyThreadsFallbackDescription(text) {
+  return matchesThreadsText(text, [
+    ...THREADS_LINE_PATTERNS,
+    ORIGINAL_LANGUAGE_PATTERN,
+    /^回覆\s*@?[\w.]+[…\.]{1,3}$/i,
     /^尚無回覆$/i,
     /^查看動態$/i,
     /^更多$/i,
@@ -303,65 +291,17 @@ function isLikelyThreadsFallbackDescription(text) {
     /^已追蹤$/,
     /^(?:已釘選|Pinned)$/i,
     /^(?:作者|Author)$/i,
-    /^[·•]$/,
-    /^(?:查看|隱藏)?翻譯$/i,
-    /^(?:See|Hide)?\s*translation$/i,
-    /^查看原文$/i,
+    /^(?:翻譯|translation)$/i,
     /^附帶原始貼文的回覆內容$/,
-    /\d[\d,.]*\s*位粉絲\s*•\s*\d[\d,.]*\s*則串文/i,
-    /\d[\d,.]*\s*followers\s*•\s*\d[\d,.]*\s*threads/i,
-    /查看\s*@.+\s*參與的最新對話/i,
-    /See\s*what\s*@.+\s*is\s*saying\s*on\s*Threads/i,
-    /在貼文中提及\s*@meta\.ai\s*，即可在這裡獲得解答/i,
     /^\d+\s*(?:秒|分|分鐘|小時|天|週|年|s|m|h|d|w|y)(?:前)?$/i,
     /^\d{1,2}\s*月\s*\d{1,2}\s*日$/i,
     /^\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日$/i,
-    /^[A-Z][a-z]{2}\s+\d{1,2}(?:,\s*\d{4})?$/i,
+    /^(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2}(?:,\s*\d{4})?$/i,
     /^(?:剛剛|昨天|前天|yesterday|just now)$/i,
-    /^\d+\s*[\/／]\s*\d+(?:\s*[•·]\s*[\u4e00-\u9fa5\w]+)?$/i,
+    /^\d+\s*[\/／]\s*\d+(?:\s*[•·]\s*(?:作者|Author))?$/i,
     /^\d+\s*(?:of|之)\s*\d+$/i,
     /^(?:圖片|相片|photo|image)\s*\d+\s*[\/／,，共of\s]+\d+(?:\s*張)?$/i
-  ].some(pattern => pattern.test(normalizedText));
-}
-function extractContentFromMeta() {
-  const metaDescription = document.querySelector('meta[property="og:description"]');
-  if (metaDescription) {
-    const content = metaDescription.getAttribute('content') || '';
-    if (
-      content &&
-      !content.includes('加入 Threads 即可分享意見') &&
-      !isLikelyThreadsFallbackDescription(content) &&
-      !isLikelyImageOnlyDescription(content)
-    ) {
-      return content;
-    }
-  }
-  return '';
-}
-function isLikelyImageOnlyDescription(text) {
-  if (!text) return false;
-  if (/^Photo by .+ on .+\./i.test(text.trim())) return true;
-  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-  if (lines.length === 0) return false;
-  const avgLen = lines.reduce((a, b) => a + b.length, 0) / lines.length;
-  return lines.length >= 2 && avgLen < 12;
-}
-function extractPostContent(container) {
-  const isPostPage = isSinglePostPage();
-  if (isPostPage) {
-    let content = extractContentFromDOM(container);
-    if (!content) {
-      const hasMedia = !!(
-        container?.querySelector('img[src*="cdninstagram"]') ||
-        container?.querySelector('video')
-      );
-      if (hasMedia) return '';
-      content = extractContentFromMeta();
-    }
-    return content;
-  } else {
-    return extractContentFromDOM(container);
-  }
+  ]);
 }
 const EMBED_TRIGGER_SELECTORS = [
   'button',
@@ -397,6 +337,9 @@ function getElementLabelText(element) {
   return pieces.join(' ').replace(/\s+/g, ' ').trim();
 }
 function isEmbedTriggerElement(element) {
+  if (element.closest('[contenteditable="true"], input, textarea')) return false;
+  const cardSelector = '[data-pressable-container]';
+  if (element.matches(`${cardSelector}, ${cardSelector} a[href]`) || element.querySelector(cardSelector)) return false;
   const labelText = getElementLabelText(element);
   if (!labelText) {
     return false;
@@ -411,20 +354,12 @@ function findPostElementFromPostLink(postLink) {
   const postId = match[1];
   const links = Array.from(
     document.querySelectorAll(`a[href*="/post/${postId}"], a[href*="/t/${postId}"]`)
-  );
+  ).filter(link => link.querySelector('time[datetime]'));
   for (const link of links) {
     const pressable = link.closest('[data-pressable-container]') ||
       link.closest('article') ||
       link.closest('div[data-pagelet]') ||
       link.closest('div[tabindex="-1"]');
-    if (pressable) return pressable;
-  }
-  const timeEl = document.querySelector('time[datetime]');
-  if (timeEl) {
-    const pressable = timeEl.closest('[data-pressable-container]') ||
-      timeEl.closest('article') ||
-      timeEl.closest('div[data-pagelet]') ||
-      timeEl.closest('div[tabindex="-1"]');
     if (pressable) return pressable;
   }
   return null;
@@ -435,10 +370,10 @@ function extractPostLinkFromEmbedCode(embedCode) {
   }
   const permalinkMatch = embedCode.match(/data-text-post-permalink="([^"]+)"/i);
   if (permalinkMatch) {
-    return permalinkMatch[1];
+    return unescapeHtml(permalinkMatch[1]);
   }
   const urlMatch = embedCode.match(/https?:\/\/(?:www\.)?threads\.com\/@[^"'\s<]+\/post\/[^"'\s<]+/i);
-  return urlMatch ? urlMatch[0] : '';
+  return urlMatch ? unescapeHtml(urlMatch[0]) : '';
 }
 function extractAuthorNameFromPostLink(postLink) {
   if (!postLink) {
@@ -466,10 +401,9 @@ function findAuthorLinkInPost(postElement) {
   const preferredCandidates = labelCandidates.length > 0 ? labelCandidates : candidates;
   return preferredCandidates.find((link) => getElementLabelText(link)) || preferredCandidates[0] || null;
 }
-function extractAuthorFromPost(postElement, postLink) {
+function extractAuthorFromPost(postElement) {
   const authorLink = findAuthorLinkInPost(postElement);
-  const author = authorLink ? getElementLabelText(authorLink) : '';
-  return author || extractAuthorNameFromPostLink(postLink);
+  return authorLink ? getElementLabelText(authorLink) : '';
 }
 function extractPostTimestampFromElement(postElement) {
   const timeElement = postElement?.querySelector('time[datetime]');
@@ -514,8 +448,17 @@ function extractEmbedCodeFromDialog(dialog) {
   }
   return bestValue;
 }
+async function readOriginalText(postLink) {
+  try {
+    const { text } = await chrome.runtime.sendMessage({ type: READ_ORIGINAL_TEXT_MESSAGE, postLink });
+    return typeof text === 'string' ? text.trim() : null;
+  } catch (error) {
+    console.warn('[Threadkeep] 讀不到貼文原文，改用畫面上的文字:', error);
+    return null;
+  }
+}
 async function saveArticleFromEmbedDialog(dialog, context = {}) {
-  const embedCode = applyEmbedTheme(extractEmbedCodeFromDialog(dialog));
+  const embedCode = extractEmbedCodeFromDialog(dialog);
   if (!embedCode) {
     console.warn('[Threadkeep] 對話框中沒有可讀取的內嵌程式碼');
     showNotification('找不到可儲存的內嵌程式碼', { type: 'error' });
@@ -528,17 +471,13 @@ async function saveArticleFromEmbedDialog(dialog, context = {}) {
     return;
   }
   const postElement = context.postElement || findPostElementFromPostLink(postLink);
-  const finalContent = (context.preContent || (postElement ? extractPostContent(postElement) : '') || extractContentFromMeta() || '').trim();
-  let finalAuthor = (context.preAuthor || '').trim();
-  if (!finalAuthor && postElement) {
-    finalAuthor = extractAuthorFromPost(postElement, postLink);
-  }
-  if (!finalAuthor) {
-    finalAuthor = extractAuthorNameFromPostLink(postLink);
-  }
+  const author = extractAuthorNameFromPostLink(postLink) || extractAuthorFromPost(postElement);
+  const shownText = postElement ? extractPostContent(postElement).trim() : '';
+  const originalText = await readOriginalText(postLink);
   await saveArticle(
-    buildArticleData({ postLink, embedCode, content: finalContent, author: finalAuthor, postElement }),
-    { saved: '內嵌程式碼已儲存', updated: '內嵌程式碼已更新' }
+    buildArticleData({ postLink, embedCode: buildThreadsEmbedCode(postLink), content: originalText ?? shownText, author, postElement }),
+    { saved: '內嵌程式碼已儲存', updated: '內嵌程式碼已更新' },
+    originalText !== null
   );
 }
 function buildArticleData({ postLink, embedCode, content, author, postElement }) {
@@ -556,7 +495,7 @@ function buildArticleData({ postLink, embedCode, content, author, postElement })
   };
 }
 const SAVE_BUTTON_CLASS = 'threads-save-button';
-const ACTION_ROW_MIN_BUTTONS = 4;
+const ACTION_ROW_MIN_BUTTONS = 3;
 const SAVE_BUTTON_ICON = `
   <svg viewBox="0 0 24 24" aria-hidden="true">
     <path d="M3.5 4h17v4.5h-17z"/>
@@ -572,6 +511,7 @@ function getPostLinkFromPostElement(postElement) {
 function findActionRow(postElement) {
   const buttonCounts = new Map();
   for (const button of postElement.querySelectorAll('[role="button"]:has(svg)')) {
+    if (isInQuotedPost(button, postElement)) continue;
     const row = button.parentElement?.parentElement;
     const count = (buttonCounts.get(row) || 0) + 1;
     if (row && count >= ACTION_ROW_MIN_BUTTONS) {
@@ -609,7 +549,9 @@ function createSaveButton(postLink) {
 }
 async function addSaveButtons() {
   const addedButtons = [];
-  for (const postElement of document.querySelectorAll(`[data-pressable-container]:not(:has(.${SAVE_BUTTON_CLASS}))`)) {
+  for (const postElement of document.querySelectorAll('[data-pressable-container]')) {
+    const hasOwnButton = [...postElement.querySelectorAll(`.${SAVE_BUTTON_CLASS}`)].some(button => !isInQuotedPost(button, postElement));
+    if (hasOwnButton) continue;
     const postLink = getPostLinkFromPostElement(postElement);
     const actionRow = isThreadsPostLink(postLink) ? findActionRow(postElement) : null;
     if (actionRow) {
@@ -644,15 +586,18 @@ async function savePost(postElement) {
     showNotification('無法取得貼文連結', { type: 'error' });
     return;
   }
+  const shownText = extractPostContent(postElement).trim();
+  const originalText = await readOriginalText(postLink);
   await saveArticle(
     buildArticleData({
       postLink,
       embedCode,
-      content: extractPostContent(postElement).trim(),
-      author: extractAuthorNameFromPostLink(postLink) || extractAuthorFromPost(postElement, postLink),
+      content: originalText ?? shownText,
+      author: extractAuthorNameFromPostLink(postLink) || extractAuthorFromPost(postElement),
       postElement
     }),
-    { saved: '貼文已存進 Threadkeep', updated: 'Threadkeep 裡的貼文已更新' }
+    { saved: '貼文已存進 Threadkeep', updated: 'Threadkeep 裡的貼文已更新' },
+    originalText !== null
   );
 }
 async function processOpenEmbedDialogs() {
@@ -675,15 +620,8 @@ async function processOpenEmbedDialogs() {
       : dialog.closest('[data-pressable-container]') ||
       dialog.closest('article') ||
       dialog.closest('[role="article"]');
-    const preContent = postElement ? extractPostContent(postElement) : '';
-    const preAuthor = postElement ? extractAuthorFromPost(postElement, postLink) : '';
     try {
-      await saveArticleFromEmbedDialog(dialog, {
-        postElement,
-        postLink,
-        preContent,
-        preAuthor
-      });
+      await saveArticleFromEmbedDialog(dialog, { postElement, postLink });
       dialog.dataset.threadsSaverSaved = 'true';
     } finally {
       delete dialog.dataset.threadsSaverSaving;
@@ -723,20 +661,11 @@ function handleEmbedTriggerClick(e) {
   if (!embedButton || !isEmbedTriggerElement(embedButton)) {
     return;
   }
-  let preContent = '';
-  let preAuthor = '';
   const postElement =
     embedButton.closest('[data-pressable-container]') ||
     embedButton.closest('[data-pagelet="threads_post_page_0"]') ||
     embedButton.closest('article') ||
     embedButton.closest('[role="article"]');
-  if (postElement) {
-    preContent = extractPostContent(postElement);
-    const authorLink = postElement.querySelector('a[role="link"][href*="/@"]');
-    if (authorLink) {
-      preAuthor = authorLink.innerText || '';
-    }
-  }
   const existingDialogs = new Set(document.querySelectorAll('[role="dialog"]'));
   const startedAt = Date.now();
   let sawDialog = false;
@@ -765,11 +694,7 @@ function handleEmbedTriggerClick(e) {
       stopWaiting();
       dialog.dataset.threadsSaverSaving = 'true';
       try {
-        await saveArticleFromEmbedDialog(dialog, {
-          postElement,
-          preContent,
-          preAuthor
-        });
+        await saveArticleFromEmbedDialog(dialog, { postElement });
         dialog.dataset.threadsSaverSaved = 'true';
       } finally {
         delete dialog.dataset.threadsSaverSaving;
@@ -801,6 +726,7 @@ function extractTags(text, container = null) {
     try {
       const tagElements = container.querySelectorAll('a[href*="serp_type=tags"], a[href*="tag_id="]');
       tagElements.forEach(el => {
+        if (isInQuotedPost(el, container)) return;
         let tagVal = '';
         const href = el.getAttribute('href');
         if (href) {
@@ -826,7 +752,7 @@ function extractTags(text, container = null) {
       console.warn('[Threadkeep] 從 DOM 抓取 tags 失敗:', err);
     }
   }
-  const textWithoutUrls = String(text || '').replace(/(?:https?:\/\/|www\.)\S+/gi, ' ');
+  const textWithoutUrls = String(text || '').replace(/(?:https?:\/\/|www\.)[^\s\u3000-\u303f\uff00-\uffef]+/gi, ' ');
   const hashtagRegex = /(?<![\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{N}\p{M}_&\/])[#\uff03](?![\ufe0f\u20e3])([\p{L}\p{M}\p{N}_]*\p{L}[\p{L}\p{M}\p{N}_]*)/gu;
   let match;
   while ((match = hashtagRegex.exec(textWithoutUrls)) !== null) {
@@ -868,7 +794,7 @@ async function savePostMedia(postLink) {
     showNotification('文字已存好，但圖片和影片沒有存到，再存一次可以重試', { type: 'error' });
   }
 }
-async function saveArticle(articleData, messages) {
+async function saveArticle(articleData, messages, isOriginalText) {
   try {
     if (!isExtensionAlive()) {
       throw new Error('Extension context invalidated');
@@ -880,9 +806,10 @@ async function saveArticle(articleData, messages) {
     }
     const storageKey = getArticleStorageKey(articleData);
     const result = await safeStorageGet([storageKey]);
-    const isExisting = storageKey in result;
-    if (isExisting) {
-      await safeStorageSet({ [storageKey]: { ...pickEmbeddableFields(result[storageKey]), ...articleData } });
+    const previous = result[storageKey];
+    if (previous) {
+      const keptText = !isOriginalText && previous.content ? { content: previous.content, tags: previous.tags || articleData.tags } : {};
+      await safeStorageSet({ [storageKey]: { ...pickEmbeddableFields(previous), ...articleData, ...keptText } });
       console.info('[Threadkeep] 已更新', storageKey);
       showNotification(messages.updated);
     } else {

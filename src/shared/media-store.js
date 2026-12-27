@@ -63,15 +63,12 @@ function getPostMedia(postKey) {
     return files.sort((a, b) => a.position - b.position);
   });
 }
-function countPostMedia(postKey) {
-  return runMediaTransaction('readonly', store => waitForRequest(store.index('postKey').count(postKey)));
-}
 function putMediaFile(file) {
   return runMediaTransaction('readwrite', store => waitForRequest(store.put(file)));
 }
-function deletePostMediaFrom(postKey, firstPosition) {
+function deletePostMedia(postKey) {
   return runMediaTransaction('readwrite', store => waitForRequest(
-    store.delete(IDBKeyRange.bound([postKey, firstPosition], [postKey, Infinity]))
+    store.delete(IDBKeyRange.bound([postKey, 0], [postKey, Infinity]))
   ));
 }
 function deleteMediaByType(type) {
@@ -96,13 +93,14 @@ async function getMediaPostKeys() {
   ));
   return postKeys;
 }
+async function isPostStored(postKey) {
+  return postKey in await chrome.storage.local.get([postKey]);
+}
 async function discardOrphanMedia(postKeys) {
   try {
     const candidates = postKeys || await getMediaPostKeys();
-    if (candidates.length === 0) return;
-    const stored = await chrome.storage.local.get(candidates);
     for (const postKey of candidates) {
-      if (!(postKey in stored)) await deletePostMediaFrom(postKey, 0);
+      if (!await isPostStored(postKey)) await deletePostMedia(postKey);
     }
   } catch (error) {
     console.warn('[Threadkeep] 清理圖片和影片失敗，下次啟動瀏覽器時會再試:', error);

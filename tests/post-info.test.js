@@ -19,7 +19,7 @@ const POST_ID = 'DYgZWESkWSX';
 const POST_TIME = '2026-05-19T04:05:19.000Z';
 const GEO_BLOCK_PAGE_MARKER = '"tracePolicy":"barcelona.geoBlockPage"';
 
-function startExtraction({ domContent, summary, timeShown, scripts = [] }) {
+function startExtraction({ domContent, summary, timeShown, originalText = null, scripts = [] }) {
   const page = { timeShown, onMutation: null };
   const timeElement = { getAttribute: name => (name === 'datetime' ? POST_TIME : '') };
   const shownTime = () => (page.timeShown ? timeElement : null);
@@ -46,8 +46,9 @@ function startExtraction({ domContent, summary, timeShown, scripts = [] }) {
       observe() {}
       disconnect() {}
     },
-    findPostElementFromPostLink: () => postElement,
+    findPostElementFromPostLink: () => (page.timeShown ? postElement : null),
     extractPostContent: () => domContent,
+    readOriginalText: async () => originalText,
     extractTags: text => [...String(text).matchAll(/#(\S+)/g)].map(match => match[1])
   });
   vm.runInContext(extractPostInfoSource, context);
@@ -55,8 +56,8 @@ function startExtraction({ domContent, summary, timeShown, scripts = [] }) {
   return page;
 }
 
-function runExtraction({ domContent, summary }) {
-  return startExtraction({ domContent, summary, timeShown: true }).result;
+function runExtraction({ domContent, summary, originalText }) {
+  return startExtraction({ domContent, summary, originalText, timeShown: true }).result;
 }
 
 test('uses the page summary when the post text is missing from the page', async () => {
@@ -100,6 +101,25 @@ test('leaves a photo or video post without text empty', async () => {
   }
 });
 
+test('prefers the original text over the translation and the page summary', async () => {
+  const translated = await runExtraction({ domContent: '快速澄清', summary: '快速澄清', originalText: 'Quick mythbust #myth' });
+  assert.equal(translated.content, 'Quick mythbust #myth');
+  assert.deepEqual([...translated.tags], ['myth']);
+  assert.equal(translated.isOriginalText, true);
+  const photoOnly = await runExtraction({ domContent: '', summary: 'Photo by Someone on May 19.', originalText: '' });
+  assert.equal(photoOnly.content, '');
+  assert.equal(photoOnly.isOriginalText, true);
+  assert.equal((await runExtraction({ domContent: '', summary: '155/58' })).isOriginalText, false);
+});
+
+test('clears wrong saved text when an update confirms that the post has no text', () => {
+  const article = { content: '上一頁別篇貼文 #台南', tags: ['台南'] };
+  const postInfo = { status: 'active', datetime: POST_TIME, title: '', content: '', isOriginalText: true, tags: [] };
+  for (let round = 0; round < 2; round++) applyActivePostInfo(article, postInfo);
+  assert.equal(article.content, '');
+  assert.deepEqual(article.tags, []);
+});
+
 test('reports a page hidden from logged-out visitors at once instead of as expired', async () => {
   const page = startExtraction({ domContent: '', summary: '', timeShown: false, scripts: [`{${GEO_BLOCK_PAGE_MARKER}}`] });
   assert.equal((await page.result).status, 'login-needed');
@@ -115,9 +135,16 @@ test('keeps the saved text and tags when an update reads no text', () => {
   assert.equal(article.expiredReason, undefined);
 });
 
+test('keeps the saved original text when an update can only read the text on the screen', () => {
+  const article = { content: 'Quick mythbust #myth', tags: ['myth'] };
+  applyActivePostInfo(article, { status: 'active', datetime: POST_TIME, title: '', content: '快速澄清', isOriginalText: false, tags: [] });
+  assert.equal(article.content, 'Quick mythbust #myth');
+  assert.deepEqual(article.tags, ['myth']);
+});
+
 test('replaces the saved text and tags when an update reads text', () => {
   const article = { content: '舊內文', tags: ['舊'] };
-  applyActivePostInfo(article, { status: 'active', datetime: POST_TIME, title: '', content: '新內文 #新', tags: ['新'] });
+  applyActivePostInfo(article, { status: 'active', datetime: POST_TIME, title: '', content: '新內文 #新', isOriginalText: true, tags: ['新'] });
   assert.equal(article.content, '新內文 #新');
   assert.deepEqual(article.tags, ['新']);
 });

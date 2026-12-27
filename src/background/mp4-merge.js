@@ -9,8 +9,6 @@ function listMp4Boxes(view, start, end) {
     if (size === 1) {
       size = Number(view.getBigUint64(offset + 8));
       headerSize = 16;
-    } else if (size === 0) {
-      size = end - offset;
     }
     if (size < headerSize || offset + size > end) {
       throw new Error('MP4 檔案不完整');

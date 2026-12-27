@@ -63,7 +63,7 @@
   }
   function handleMessage({ data }) {
     if (data.type === 'ready') {
-      setState('ready', `已載入 ${site.branch} 分支的 content.js，共 ${data.ruleCount} 條單行過濾規則`);
+      setState('ready', `已載入 ${site.branch} 分支的 content.js，共 ${data.ruleCount} 條過濾規則`);
       requestClean();
     } else if (data.type === 'result' && data.id === latestRequest) {
       render(data);
@@ -103,18 +103,12 @@
         label.textContent = '已移除：';
         const reason = document.createElement('code');
         reason.className = 'diff__rule';
-        if (line.reason.kind === 'rule') {
-          reason.textContent = line.reason.pattern;
-          reason.title = `命中規則 ${line.reason.pattern}`;
-        } else {
-          reason.textContent = '前後置清理';
-          reason.title = '由 cleanExtractedPostContent 的前後置清理移除，而非單行規則';
-        }
+        reason.textContent = line.pattern;
+        reason.title = `命中規則 ${line.pattern}`;
         item.append(reason);
       } else {
         kept += 1;
-        mark.textContent = line.state === 'trimmed' ? '~' : '';
-        label.textContent = line.state === 'trimmed' ? '保留，但截掉頭尾雜訊：' : '保留：';
+        label.textContent = '保留：';
       }
       fragment.append(item);
     });

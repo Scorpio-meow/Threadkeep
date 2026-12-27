@@ -10,23 +10,14 @@ let currentFilter = 'all';
 let currentFilterValue = '';
 let renderedCount = 0;
 let loadMoreObserver = null;
+const pendingRemovals = new Map();
+const isPendingRemoval = article => pendingRemovals.get(getArticleStorageKey(article)) === article.id;
 const CARD_ICON_MARKUP = {
   view: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><line x1="20" y1="4" x2="11" y2="13"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>',
   copy: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
   delete: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
   check: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>'
 };
-const cardIconCache = new Map();
-function cloneCardIcon(name) {
-  let icon = cardIconCache.get(name);
-  if (!icon) {
-    const template = document.createElement('template');
-    template.innerHTML = CARD_ICON_MARKUP[name];
-    icon = template.content.firstElementChild;
-    cardIconCache.set(name, icon);
-  }
-  return icon.cloneNode(true);
-}
 function createCopyFeedback() {
   const feedback = document.createElement('span');
   feedback.className = 'copy-feedback';
@@ -39,29 +30,33 @@ function createCopyFeedback() {
   feedback.appendChild(inner);
   return feedback;
 }
-function pruneSelection() {
-  const ids = new Set(allArticles.map(a => a.id));
-  selectedArticleIds.forEach(id => {
-    if (!ids.has(id)) selectedArticleIds.delete(id);
-  });
+async function reloadArticles({ keepRendered }) {
+  allArticles = (await loadArticleRecords()).filter(a => !isPendingRemoval(a));
+  updateFilterValueOptions();
+  applyFilters({ keepRendered });
 }
 function removeAfterUndoWindow(removed, message, { restoredMessage, keepRendered }) {
-  const getMissingFromList = () => {
-    const presentKeys = new Set(allArticles.map(getArticleStorageKey));
-    return removed.filter(a => !presentKeys.has(getArticleStorageKey(a)));
-  };
+  const stopWaiting = () => removed.filter(isPendingRemoval).forEach(a => pendingRemovals.delete(getArticleStorageKey(a)));
+  removed.forEach(a => pendingRemovals.set(getArticleStorageKey(a), a.id));
   void playSound('delete');
   showUndoToast(message, {
-    onUndo: () => {
-      allArticles = sortArticlesBySavedAt([...allArticles, ...getMissingFromList()]);
-      applyFilters({ keepRendered });
+    onUndo: async () => {
+      stopWaiting();
+      await reloadArticles({ keepRendered });
       focusRestoredArticle(removed[0].id);
       showToast(restoredMessage);
       void playSound('undo');
     },
     onExpire: async () => {
-      const missing = getMissingFromList();
-      await removeArticleRecords(missing);
+      stopWaiting();
+      const presentKeys = new Set([...allArticles.map(getArticleStorageKey), ...pendingRemovals.keys()]);
+      const missing = removed.filter(a => !presentKeys.has(getArticleStorageKey(a)));
+      try {
+        await removeArticleRecords(missing);
+      } catch (err) {
+        await reloadArticles({ keepRendered });
+        throw err;
+      }
       await discardOrphanMedia(missing.map(getArticleStorageKey));
     }
   });
@@ -69,7 +64,11 @@ function removeAfterUndoWindow(removed, message, { restoredMessage, keepRendered
 function setupStorageSync() {
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== 'local') return;
-    const result = applyStoredArticleChanges(allArticles, changes);
+    Object.entries(changes).forEach(([key, { oldValue }]) => {
+      if (!oldValue) pendingRemovals.delete(key);
+    });
+    const relevantChanges = Object.fromEntries(Object.entries(changes).filter(([, { newValue }]) => !newValue || !isPendingRemoval(newValue)));
+    const result = applyStoredArticleChanges(allArticles, relevantChanges);
     if (!result.changed) return;
     allArticles = result.articles;
     pruneSelection();
@@ -135,24 +134,7 @@ function setupEventListeners() {
       applyFilters({ announceResults: true });
     });
   }
-  document.getElementById('exportBtn').addEventListener('click', () => {
-    exportEmbedCodes(getExportTargetArticles(), selectedArticleIds.size > 0);
-  });
-  document.getElementById('exportFeaturedBtn').addEventListener('click', () => {
-    exportFeaturedData(getExportTargetArticles(), selectedArticleIds.size > 0);
-  });
-  document.getElementById('exportFullBtn').addEventListener('click', () => {
-    exportFullData(getExportTargetArticles(), selectedArticleIds.size > 0);
-  });
-  document.getElementById('exportJsonBtn').addEventListener('click', () => {
-    exportJson(getExportTargetArticles(), selectedArticleIds.size > 0);
-  });
-  document.getElementById('exportMarkdownBtn').addEventListener('click', () => {
-    exportMarkdown(getExportTargetArticles(), selectedArticleIds.size > 0);
-  });
-  document.getElementById('exportCsvBtn').addEventListener('click', () => {
-    exportCsv(getExportTargetArticles(), selectedArticleIds.size > 0);
-  });
+  setupExportButtons();
   document.getElementById('importBtn').addEventListener('click', async () => {
     const source = await showImportSourceChoice();
     if (source === 'file') {
@@ -204,9 +186,6 @@ function applyFilters({ keepRendered = false, announceResults = false } = {}) {
     announce(filteredArticles.length === 0 ? '找不到符合的貼文' : `找到 ${filteredArticles.length} 篇貼文`);
   }
 }
-function announceSelection() {
-  announce(selectedArticleIds.size > 0 ? `已選取 ${selectedArticleIds.size} 篇` : '已取消全部選取');
-}
 function updateFilterValueOptions() {
   const filterValueContainer = document.getElementById('filterValueContainer');
   const filterValueSelect = document.getElementById('filterValueSelect');
@@ -238,9 +217,7 @@ function updateFilterValueOptions() {
   } else {
     filterValueContainer.classList.add('is-hidden');
   }
-}
-function sortArticles() {
-  filteredArticles = sortArticleList(filteredArticles, currentSort);
+  currentFilterValue = filterValueSelect.value;
 }
 function renderArticles({ keepRendered = false } = {}) {
   const container = document.getElementById('articlesContainer');
@@ -315,11 +292,6 @@ function appendArticleCards(container, count) {
     loadMoreObserver.observe(loadMoreBtn);
   }
   return firstNewCard;
-}
-function renderMoreArticles() {
-  const container = document.getElementById('articlesContainer');
-  if (!container) return null;
-  return appendArticleCards(container, RENDER_BATCH_SIZE);
 }
 function describeTime(label, displayText, isoString) {
   const fullTime = formatFullTime(isoString);
@@ -442,12 +414,6 @@ function handleArticleListClick(e) {
       break;
   }
 }
-function handleLoadMoreClick(e) {
-  if (!e.target.closest('[data-action="load-more"]')) return;
-  const firstNewCard = renderMoreArticles();
-  const firstFocusable = firstNewCard ? firstNewCard.querySelector('input, button, a') : null;
-  if (firstFocusable) firstFocusable.focus();
-}
 function handleArticleListChange(e) {
   const checkbox = e.target;
   if (!checkbox.classList.contains('article-checkbox')) return;
@@ -497,23 +463,6 @@ function updateSelectionUI() {
     selectAllCheckbox.indeterminate = someSelected && !allSelected;
   }
 }
-function toggleSelectAll(checked) {
-  if (checked) {
-    filteredArticles.forEach(a => selectedArticleIds.add(a.id));
-  } else {
-    filteredArticles.forEach(a => selectedArticleIds.delete(a.id));
-  }
-  syncRenderedSelection();
-  updateSelectionUI();
-  announceSelection();
-}
-function clearSelection() {
-  selectedArticleIds.clear();
-  syncRenderedSelection();
-  updateSelectionUI();
-  announceSelection();
-  document.getElementById('selectAllCheckbox').focus();
-}
 function deleteArticle(articleId) {
   const article = allArticles.find(a => a.id === articleId);
   if (!article) return;
@@ -539,9 +488,6 @@ async function copyEmbed(articleId, button) {
     showToast('複製失敗: ' + err.message, { type: 'error' });
   }
 }
-function getExportTargetArticles() {
-  return getExportTargets(allArticles, filteredArticles, selectedArticleIds);
-}
 async function importArticles(importedArticles, emptyMessage) {
   if (importedArticles.length === 0) {
     showToast(emptyMessage, { type: 'error' });
@@ -552,6 +498,7 @@ async function importArticles(importedArticles, emptyMessage) {
     showToast('已取消匯入');
     return;
   }
+  await reloadArticles({ keepRendered: true });
   if (mode === 'merge') {
     const newArticles = getNewImportedArticles(allArticles, importedArticles);
     if (newArticles.length === 0) {
@@ -601,6 +548,10 @@ async function clearAllArticles() {
   );
   if (!confirmed) return;
   const snapshot = [...allArticles];
+  if (snapshot.length === 0) {
+    showToast('目前沒有貼文可以清除');
+    return;
+  }
   allArticles = [];
   filteredArticles = [];
   selectedArticleIds.clear();

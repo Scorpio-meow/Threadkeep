@@ -19,7 +19,42 @@ const jsonFile = (data) => ({ name: 'backup.json', text: async () => JSON.string
 test('imports a well-formed JSON backup', async () => {
   const articles = await readImportFile(jsonFile([{ id: 7, postLink, embedCode, tags: ['a'], embeddable: true }]));
   assert.equal(articles.length, 1);
-  assert.equal(articles[0].id, '7');
+  assert.match(articles[0].id, /^imported_/);
+});
+
+test('posts from different files never share an id, and importing the same file twice adds nothing', async () => {
+  const getNewImportedArticles = vm.runInContext('getNewImportedArticles', context);
+  const stored = [];
+  const merge = async records => stored.push(...getNewImportedArticles(stored, await readImportFile(jsonFile(records))));
+  const files = [
+    [{ id: 1, postLink: 'https://www.threads.com/@a/post/AAA' }],
+    [{ id: 1, postLink: 'https://www.threads.com/@b/post/BBB' }],
+    [{ id: 2, postLink: 'https://www.threads.com/@a' }, { id: 3, content: '沒有連結' }]
+  ];
+  for (const records of [...files, ...files]) await merge(records);
+  assert.equal(stored.length, 4);
+  assert.equal(new Set(stored.map(article => article.id)).size, 4);
+  assert.deepEqual(stored.slice(2).map(article => article.id), ['2', '3']);
+});
+
+test('reads the format from the content, whatever the file is called', async () => {
+  const records = JSON.stringify([{ postLink }]);
+  for (const name of ['a.json', 'BACKUP.JSON', 'a.js', 'a.txt']) {
+    for (const text of [records, `const posts = ${records};`, `const posts = [\n'${embedCode}'\n];`]) {
+      assert.equal((await readImportFile({ name, text: async () => text })).length, 1);
+    }
+  }
+});
+
+test('keeps only known fields, the same ones from .json and .js', async () => {
+  const known = { postLink, author: 'someone', content: '內文', tags: ['a'], timestampUpdatedAt: '2026-01-01T00:00:00.000Z', embeddable: false, embeddableReason: 'geo-blocked' };
+  const records = JSON.stringify([{ ...known, codeBlocks: ['x'], codeCount: 1, media: ['media/a.jpg'], constructor: 'x' }]);
+  const [fromJson] = await readImportFile({ name: 'a.json', text: async () => records });
+  const [fromJs] = parseJsEmbedFile(`const posts = ${records};`);
+  for (const article of [fromJson, fromJs]) {
+    assert.deepEqual(Object.keys(article).sort(), [...Object.keys(known), 'embedCode', 'id', 'savedAt', 'timestamp'].sort());
+    for (const field of Object.keys(known)) assert.deepEqual(structuredClone(article[field]), known[field]);
+  }
 });
 
 test('keeps the full official Threads embed code, with or without the script tag', async () => {
@@ -58,6 +93,7 @@ test('rejects the whole file when one record has the wrong field type', async ()
 
 test('rejects a post link outside Threads', async () => {
   await assert.rejects(readImportFile(jsonFile([{ id: '1', postLink: 'https://evil.example/post/ABC' }])), /postLink/);
+  await assert.rejects(readImportFile({ name: 'a.json', text: async () => '{"broken":' }), /JSON 內容不完整或格式錯誤/);
   await assert.rejects(readImportFile(jsonFile([{ id: '1', postLink: 'javascript:alert(1)' }])), /postLink/);
 });
 
@@ -114,10 +150,16 @@ test('validates the exported posts format and the pasted text path', () => {
   assert.throws(() => parseJsEmbedFile(`const posts = ${JSON.stringify([{ postLink, content: 5 }])};`), /content 必須是文字/);
 });
 
-test('validates the simple embed code list', () => {
+test('validates the simple embed code list and stores the author without @', () => {
   const blockquote = embedCode.split('\n')[0];
-  assert.equal(parseJsEmbedFile(`const posts = [\n'${blockquote}'\n];`).length, 1);
+  const [{ author }] = parseJsEmbedFile(`const posts = [\n'${blockquote}'\n];`);
+  assert.equal(author, 'someone');
   const bad = blockquote.replace('<a href', '<a onmouseover="x()" href');
   const [article] = parseJsEmbedFile(`const posts = [\n'${bad}'\n];`);
   assert.equal(article.embedCode, buildThreadsEmbedCode(postLink));
+  const linkWithQuery = `${postLink}?xmt=1&slof=1&x='&lt;`;
+  const officialCode = buildThreadsEmbedCode(linkWithQuery);
+  const [withQuery] = parseJsEmbedFile(`const posts = [\n'${officialCode.split('\n')[0]}'\n];`);
+  assert.equal(withQuery.postLink, linkWithQuery);
+  assert.equal(withQuery.embedCode, officialCode);
 });

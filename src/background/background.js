@@ -1,17 +1,68 @@
 importScripts('/src/shared/article-store.js', '/src/background/mp4-merge.js', '/src/shared/media-store.js');
 const MEDIA_HOST_PATTERN = /(?:^|\.)(?:cdninstagram\.com|fbcdn\.net)$/i;
 const MEDIA_FETCH_TIMEOUT_MS = 120000;
-const MEDIA_RENDER_WAIT_MS = 1000;
-const activeCaptures = new Map();
-function collectPostMedia(postCode) {
+const CLICK_WAIT_LIMIT_MS = 3000;
+const UPDATE_WAIT_LIMIT_MS = 15000;
+const activeDownloads = new Map();
+async function readPostFromPage(postCode, waitLimitMs, storedMediaCount) {
+  const waitUntil = async (isDone) => {
+    const deadline = Date.now() + waitLimitMs;
+    while (!isDone() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100));
+  };
+  const isRequestedPost = candidate => candidate?.code === postCode && 'caption' in candidate;
+  let records = null;
+  const findLoadedRecord = () => {
+    const anyCard = document.querySelector('[data-pressable-container]');
+    let fiber = anyCard?.[Object.keys(anyCard).find(key => key.startsWith('__reactFiber$'))];
+    for (; fiber; fiber = fiber.return) {
+      for (let context = fiber.dependencies?.firstContext; context; context = context.next) {
+        const environment = context.memoizedValue?.environment;
+        if (typeof environment?.getStore === 'function') {
+          records = environment.getStore().getSource();
+          return records.getRecordIDs().map(id => records.get(id)).find(isRequestedPost);
+        }
+      }
+    }
+    return null;
+  };
+  const findNestedPost = (value) => {
+    if (!value || typeof value !== 'object') return null;
+    if (isRequestedPost(value)) return value;
+    for (const child of Object.values(value)) {
+      const found = findNestedPost(child);
+      if (found) return found;
+    }
+    return null;
+  };
+  const findServerRecord = () => {
+    for (const { textContent } of document.querySelectorAll('script[type="application/json"]')) {
+      const found = textContent.includes(`"code":"${postCode}"`) && findNestedPost(JSON.parse(textContent));
+      if (found) return found;
+    }
+    return null;
+  };
+  const read = (source, field) => {
+    const value = source?.[field];
+    if (value?.__refs) return value.__refs.map(id => records.get(id));
+    return value?.__ref ? records.get(value.__ref) : value;
+  };
+  let record = null;
+  await waitUntil(() => {
+    record = findLoadedRecord() ?? findServerRecord();
+    return record;
+  });
+  const fragments = read(read(read(record, 'text_post_app_info'), 'text_fragments'), 'fragments') ?? [];
+  const stickerCount = fragments.filter(fragment => fragment?.fragment_type === 'inline_sticker').length;
+  const captionText = record?.caption === null ? '' : read(record, 'caption')?.text ?? null;
+  const text = captionText?.match(/[▓□]/g)?.length === stickerCount ? captionText.replace(/[▓□]/g, '') : captionText;
+  if (storedMediaCount === null) return { text };
+  const expectedCount = read(record, 'carousel_media')?.length ?? ([1, 2].includes(record?.media_type) ? 1 : 0);
   const getLinkedPostCode = (element) => {
     const href = element.querySelector('time[datetime]')?.closest('a')?.getAttribute('href') || '';
     return href.match(/\/(?:post|t)\/([\w-]+)/)?.[1] || '';
   };
   const cardSelector = '[data-pressable-container]';
-  const post = [...document.querySelectorAll(cardSelector)]
-    .find(element => getLinkedPostCode(element) === postCode);
-  if (!post) return null;
+  let post = null;
   const isOwnMedia = (element) => {
     const link = element.closest('a[href]');
     if (link && link.host !== location.host) return false;
@@ -39,11 +90,8 @@ function collectPostMedia(postCode) {
     }
     return '';
   };
-  const readVideo = (video) => {
-    const manifest = findPlayerProp(video, 'manifest');
-    if (!manifest.includes('<MPD')) {
-      return { type: 'video', videoUrl: findPlayerProp(video, 'hdSrc'), audioUrl: '' };
-    }
+  const readVideo = (manifest, hdSrc) => {
+    if (!manifest.includes('<MPD')) return { type: 'video', videoUrl: hdSrc, audioUrl: '' };
     const tracks = [...new DOMParser().parseFromString(manifest, 'text/xml').querySelectorAll('Representation')]
       .map(track => ({
         url: track.querySelector('BaseURL')?.textContent.trim() || '',
@@ -59,10 +107,29 @@ function collectPostMedia(postCode) {
       audioUrl: tracks.find(track => track.pixels === 0)?.url || ''
     };
   };
-  return [...post.querySelectorAll('picture img, video')]
-    .filter(isOwnMedia)
-    .map(element => (element.tagName === 'VIDEO' ? readVideo(element) : readImage(element)))
-    .filter(Boolean);
+  const boxSelector = '[style*="--x-aspectRatio"]';
+  const readItems = () => {
+    const boxes = [...post.querySelectorAll(boxSelector)].filter(box => !box.querySelector(boxSelector) && isOwnMedia(box));
+    return [...post.querySelectorAll('picture img, video')].filter(isOwnMedia).flatMap((element) => {
+      const item = element.tagName === 'VIDEO'
+        ? readVideo(findPlayerProp(element, 'manifest'), findPlayerProp(element, 'hdSrc'))
+        : readImage(element);
+      const slot = boxes.length === expectedCount ? boxes.findIndex(box => box.contains(element)) : -1;
+      return item ? [slot < 0 ? item : { ...item, slot }] : [];
+    });
+  };
+  let items = null;
+  await waitUntil(() => {
+    post = [...document.querySelectorAll(cardSelector)].find(element => getLinkedPostCode(element) === postCode);
+    const shownItems = post ? readItems() : [];
+    if (post && shownItems.length >= (items?.length ?? 0)) items = shownItems;
+    return items && Math.max(items.length, storedMediaCount) >= expectedCount;
+  });
+  if (items?.length === 0 && record?.media_type === 2) {
+    const video = readVideo(read(record, 'video_dash_manifest') ?? '', '');
+    if (video) items = [{ ...video, slot: 0 }];
+  }
+  return { items, expectedCount };
 }
 async function fetchMediaBlob(url, ...expectedTypes) {
   const { protocol, hostname } = new URL(url);
@@ -106,66 +173,98 @@ async function downloadVideo(item, videoIndex, videoCount, postLink) {
   }
   const embedUrls = await getEmbedVideoUrls(postLink);
   if (embedUrls.length !== videoCount) throw new Error('內嵌頁沒有對應的影片');
-  return { blob: await fetchMediaBlob(embedUrls[videoIndex], 'video') };
+  return { blob: await fetchMediaBlob(embedUrls[videoIndex], 'video'), isFallback: true };
 }
-async function isPostStored(postKey) {
-  return postKey in await chrome.storage.local.get([postKey]);
+function findMissingMedia(items, storedFiles, expectedCount) {
+  const isPartial = Math.max(items.length, storedFiles.length) < expectedCount;
+  return items.filter(({ type, slot }) => {
+    const files = storedFiles.filter(file => file.type === type);
+    if (slot !== undefined && files.some(file => file.slot === slot)) return false;
+    const isNumbered = slot !== undefined && files.every(file => file.slot !== undefined);
+    return isNumbered || isPartial || files.length < items.filter(item => item.type === type).length;
+  });
 }
-async function capturePostMedia({ tabId, postLink, onlyMissing }) {
-  const postKey = getArticleStorageKey({ postLink });
-  if (onlyMissing) await new Promise(resolve => setTimeout(resolve, MEDIA_RENDER_WAIT_MS));
+async function readPost({ tabId, postLink, waitLimitMs }, storedMediaCount) {
+  const postCode = getArticleStorageKey({ postLink }).slice(ARTICLE_KEY_PREFIX.length);
   const [injection] = await chrome.scripting.executeScript({
     target: { tabId },
     world: 'MAIN',
-    func: collectPostMedia,
-    args: [postKey.slice(ARTICLE_KEY_PREFIX.length)]
+    func: readPostFromPage,
+    args: [postCode, waitLimitMs, storedMediaCount]
   });
-  const items = injection?.result;
-  if (!items) throw new Error('頁面上找不到這篇貼文');
-  const total = items.length;
-  if (total === 0 || (onlyMissing && await countPostMedia(postKey) >= total)) {
-    return { total, failed: 0 };
-  }
+  return injection?.result ?? {};
+}
+function readOriginalText(request) {
+  return readPost(request, null);
+}
+async function storeMissingMedia(postKey, postLink, items, expectedCount) {
+  const total = Math.max(items.length, expectedCount);
+  if (total === 0) return { total, failed: 0 };
+  const storedFiles = await getPostMedia(postKey);
   const videos = items.filter(item => item.type === 'video');
+  const takenPositions = new Set(storedFiles.map(({ position }) => position));
   let failed = 0;
-  for (const [position, item] of items.entries()) {
+  let addedCount = 0;
+  for (const item of findMissingMedia(items, storedFiles, expectedCount)) {
+    let position = item.slot ?? items.indexOf(item);
+    while (takenPositions.has(position)) position++;
+    const possibleCopies = storedFiles.filter(file => file.type === item.type && (file.slot === undefined || item.slot === undefined));
     try {
-      const { blob, ...dimensions } = item.type === 'video'
+      const { blob, isFallback, ...dimensions } = item.type === 'video'
         ? await downloadVideo(item, videos.indexOf(item), videos.length, postLink)
         : await downloadImage(item);
       if (!await isPostStored(postKey)) return { total, failed: 0 };
+      const storedCopy = possibleCopies.find(file => file.size === blob.size);
+      if (storedCopy) {
+        if (item.slot !== undefined) await putMediaFile(Object.assign(storedCopy, { slot: item.slot }));
+        continue;
+      }
+      if (isFallback && possibleCopies.length > 0) throw new Error('這部影片可能已經存下，不另存低畫質版本');
       await putMediaFile({
         postKey,
         position,
+        slot: item.slot,
         type: item.type,
         blob,
         size: blob.size,
         ...dimensions,
         savedAt: new Date().toISOString()
       });
+      takenPositions.add(position);
+      addedCount++;
     } catch (error) {
-      failed++;
+      if (possibleCopies.length === 0 || items.length > expectedCount) failed++;
       console.error(`[Threadkeep] 第 ${position + 1} 個媒體沒有存到:`, error);
     }
   }
-  if (failed === 0) await deletePostMediaFrom(postKey, total);
-  return { total, failed };
+  return { total, failed: Math.max(failed, total - storedFiles.length - addedCount) };
 }
-function captureOnce(request) {
-  const postKey = getArticleStorageKey(request);
-  if (!activeCaptures.has(postKey)) {
-    activeCaptures.set(postKey, capturePostMedia(request).finally(() => activeCaptures.delete(postKey)));
+async function capturePostMedia(request) {
+  const { postLink } = request;
+  const postKey = getArticleStorageKey({ postLink });
+  const { items, expectedCount } = await readPost(request, (await getPostMedia(postKey)).length);
+  if (!items) throw new Error('頁面上找不到這篇貼文');
+  const store = () => storeMissingMedia(postKey, postLink, items, expectedCount);
+  const download = (activeDownloads.get(postKey) ?? Promise.resolve()).then(store, store);
+  activeDownloads.set(postKey, download);
+  try {
+    return await download;
+  } finally {
+    if (activeDownloads.get(postKey) === download) activeDownloads.delete(postKey);
   }
-  return activeCaptures.get(postKey);
 }
+const MESSAGE_HANDLERS = new Map([
+  [SAVE_MEDIA_MESSAGE, capturePostMedia],
+  [READ_ORIGINAL_TEXT_MESSAGE, readOriginalText]
+]);
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message?.type !== SAVE_MEDIA_MESSAGE || !isThreadsPostLink(message.postLink)) return false;
-  captureOnce({
-    tabId: message.tabId ?? sender.tab.id,
-    postLink: message.postLink,
-    onlyMissing: message.onlyMissing === true
-  }).then(sendResponse, (error) => {
-    console.error('[Threadkeep] 儲存圖片和影片失敗:', error);
+  const handle = MESSAGE_HANDLERS.get(message?.type);
+  if (!handle || !isThreadsPostLink(message.postLink)) return false;
+  const target = message.tabId === undefined
+    ? { tabId: sender.tab.id, waitLimitMs: CLICK_WAIT_LIMIT_MS }
+    : { tabId: message.tabId, waitLimitMs: UPDATE_WAIT_LIMIT_MS };
+  handle({ ...target, postLink: message.postLink }).then(sendResponse, (error) => {
+    console.error(`[Threadkeep] ${message.type} 失敗:`, error);
     sendResponse({ error: error.message });
   });
   return true;

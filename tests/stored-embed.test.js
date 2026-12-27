@@ -17,8 +17,9 @@ const official = buildThreadsEmbedCode(postLink);
 const crafted = `<blockquote class="text-post-media" data-text-post-permalink="${postLink}"><a href="javascript&colon;alert(1)">在 Threads 查看</a></blockquote>`;
 
 test('refuses to build embed code from a link outside Threads', () => {
+  assert.ok(official.startsWith('<blockquote data-theme="auto" class="text-post-media" '));
   assert.match(official, /data-text-post-permalink="https:\/\/www\.threads\.com\/@someone\/post\/ABC123"/);
-  for (const link of ['', 'javascript:alert(1)', 'https://evil.example/@x/post/A', 'http://www.threads.com/@x/post/A']) {
+  for (const link of ['', 'javascript:alert(1)', 'https://evil.example/@x/post/A', 'http://www.threads.com/@x/post/A', `${postLink}\n`, `\n${postLink}`, `${postLink}\r`, `${postLink} `]) {
     assert.equal(buildThreadsEmbedCode(link), '');
   }
 });
