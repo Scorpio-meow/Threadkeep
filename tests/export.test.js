@@ -52,6 +52,17 @@ test('JSON export is plain JSON and imports back, by file and by paste', async (
   }
 });
 
+test('the reason a post cannot be embedded is exported and imported back', async () => {
+  const restricted = article({ embeddable: false, embeddableReason: 'geo-blocked', embeddableCheckedAt: '2026-05-29T03:00:00.000Z' });
+  for (const name of ['exportFeaturedData', 'exportFullData', 'exportJson']) {
+    const [imported] = run('parsePastedText')(exportOne(name, restricted).text);
+    assert.equal(imported.embeddable, false);
+    assert.equal(imported.embeddableReason, 'geo-blocked');
+    assert.notEqual(imported.status, 'expired');
+  }
+  assert.equal(exportOne('exportFeaturedData', article({ embeddable: true })).text.includes('embeddableReason'), false);
+});
+
 test('pasting a .js export still works', () => {
   const full = exportOne('exportFullData', article());
   assert.match(full.name, /\.js$/);

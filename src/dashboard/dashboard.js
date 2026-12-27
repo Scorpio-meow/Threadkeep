@@ -641,6 +641,12 @@ function createArticleCard(article) {
     badge.className = 'badge badge-danger';
     badge.textContent = `已失效：${article.expiredReason || '無法解析'}`;
     tagsContainer.appendChild(badge);
+  } else if (isHiddenFromVisitors(article)) {
+    const badge = document.createElement('span');
+    badge.className = 'badge badge-amber';
+    badge.textContent = '未登入看不到';
+    badge.title = '沒有登入 Threads 的人看不到這篇貼文，內嵌到網站上也無法顯示';
+    tagsContainer.appendChild(badge);
   }
   (article.tags || []).forEach(tag => {
     const tagEl = document.createElement('button');
@@ -984,6 +990,7 @@ async function updateAllTimestamps() {
   let successCount = 0;
   let failCount = 0;
   let mediaFailCount = 0;
+  let loginNeededCount = 0;
   let currentIndex = 0;
   let workerTab = null;
   async function getOrCreateWorkerTab() {
@@ -1077,6 +1084,10 @@ async function updateAllTimestamps() {
           if (postInfo.status === 'expired') {
             markArticleAsExpired(article, postInfo.reason);
             failCount++;
+          } else if (postInfo.status === 'login-needed') {
+            clearArticleExpiredStatus(article);
+            loginNeededCount++;
+            failCount++;
           } else {
             applyActivePostInfo(article, postInfo);
             successCount++;
@@ -1117,16 +1128,17 @@ async function updateAllTimestamps() {
     calculateStatistics();
     applyFilters({ keepRendered: true });
     if (!persistFailed && !wasCancelled) void playSound('complete');
-    const mediaNote = mediaFailCount > 0 ? `，${mediaFailCount} 篇的圖片或影片沒有抓完整` : '';
+    const resultNote = (mediaFailCount > 0 ? `，${mediaFailCount} 篇的圖片或影片沒有抓完整` : '') +
+      (loginNeededCount > 0 ? `。其中 ${loginNeededCount} 篇要在這個瀏覽器登入 Threads 才能更新` : '');
     if (currentIndex < articlesNeedingUpdate.length && wasCancelled) {
-      const msg = `更新已中途停止！已處理: ${currentIndex}/${articlesNeedingUpdate.length} (成功: ${successCount}, 失敗/失效: ${failCount})${mediaNote}`;
+      const msg = `更新已中途停止！已處理: ${currentIndex}/${articlesNeedingUpdate.length} (成功: ${successCount}, 失敗/失效: ${failCount})${resultNote}`;
       if (activeProgressToast) {
         activeProgressToast.finish(msg);
       } else {
         showToast(msg);
       }
     } else {
-      const msg = `資料更新完成！成功: ${successCount}, 失敗/失效: ${failCount}${mediaNote}`;
+      const msg = `資料更新完成！成功: ${successCount}, 失敗/失效: ${failCount}${resultNote}`;
       if (activeProgressToast) {
         activeProgressToast.finish(msg);
       } else {
@@ -1201,7 +1213,7 @@ async function fetchPostInfoFromTab(tabId, postLink) {
     const results = await chrome.scripting.executeScript({
       target: { tabId: tabId },
       func: extractPostInfoFromPage,
-      args: [safeUrl, extractThreadsPostIdFromLink(safeUrl), POST_INFO_CHECK_INTERVAL_MS]
+      args: [safeUrl, extractThreadsPostIdFromLink(safeUrl), POST_INFO_CHECK_INTERVAL_MS, GEO_BLOCK_PAGE_MARKER]
     });
     if (results && results[0] && results[0].result) {
       return results[0].result;
@@ -1239,7 +1251,10 @@ function waitForTabNavigation(tabId) {
     chrome.tabs.onRemoved.addListener(removeListener);
   });
 }
-async function extractPostInfoFromPage(requestedPostLink, requestedPostId, checkIntervalMs) {
+async function extractPostInfoFromPage(requestedPostLink, requestedPostId, checkIntervalMs, geoBlockPageMarker) {
+  if ([...document.querySelectorAll('script')].some(script => script.textContent.includes(geoBlockPageMarker))) {
+    return { status: 'login-needed' };
+  }
   const createExpiredPostResult = (reason) => ({
     status: 'expired',
     reason,
@@ -1373,6 +1388,11 @@ function markArticleAsExpired(article, reason) {
   article.expiredAt = article.expiredAt || new Date().toISOString();
   article.expiredReason = reason || article.expiredReason || 'unknown';
   article.expiredCheckedAt = new Date().toISOString();
+}
+function describeEmbeddable(article) {
+  if (typeof article.embeddable !== 'boolean') return '尚未檢查';
+  if (article.embeddable) return '可以';
+  return isHiddenFromVisitors(article) ? '不可以（未登入看不到）' : '不可以';
 }
 function clearArticleExpiredStatus(article) {
   article.status = 'active';
@@ -1897,6 +1917,7 @@ function renderRawPane(article) {
         <tr><th scope="row">儲存時間</th><td>${escapeHtml(article.savedAt || 'N/A')}</td></tr>
         <tr><th scope="row">標籤清單</th><td>${tagsStr}</td></tr>
         <tr><th scope="row">貼文狀態</th><td>${escapeHtml(article.status || 'active')}${article.expiredReason ? ` (${escapeHtml(article.expiredReason)})` : ''}</td></tr>
+        <tr><th scope="row">公開內嵌</th><td>${describeEmbeddable(article)}</td></tr>
       </tbody>
     </table>
   `;

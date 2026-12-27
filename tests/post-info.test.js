@@ -17,8 +17,9 @@ const applyActivePostInfo = vm.runInContext('applyActivePostInfo', writeBackCont
 const POST_LINK = 'https://www.threads.com/@someone/post/DYgZWESkWSX';
 const POST_ID = 'DYgZWESkWSX';
 const POST_TIME = '2026-05-19T04:05:19.000Z';
+const GEO_BLOCK_PAGE_MARKER = '"tracePolicy":"barcelona.geoBlockPage"';
 
-function startExtraction({ domContent, summary, timeShown }) {
+function startExtraction({ domContent, summary, timeShown, scripts = [] }) {
   const page = { timeShown, onMutation: null };
   const timeElement = { getAttribute: name => (name === 'datetime' ? POST_TIME : '') };
   const shownTime = () => (page.timeShown ? timeElement : null);
@@ -33,7 +34,7 @@ function startExtraction({ domContent, summary, timeShown }) {
       if (selector === 'meta[property="og:description"]') return { getAttribute: () => summary };
       return null;
     },
-    querySelectorAll: () => []
+    querySelectorAll: selector => (selector === 'script' ? scripts.map(textContent => ({ textContent })) : [])
   };
   const context = vm.createContext({
     document,
@@ -50,7 +51,7 @@ function startExtraction({ domContent, summary, timeShown }) {
     extractTags: text => [...String(text).matchAll(/#(\S+)/g)].map(match => match[1])
   });
   vm.runInContext(extractPostInfoSource, context);
-  page.result = vm.runInContext('extractPostInfoFromPage', context)(POST_LINK, POST_ID, 80);
+  page.result = vm.runInContext('extractPostInfoFromPage', context)(POST_LINK, POST_ID, 80, GEO_BLOCK_PAGE_MARKER);
   return page;
 }
 
@@ -97,6 +98,11 @@ test('leaves a photo or video post without text empty', async () => {
     assert.equal(result.status, 'active');
     assert.equal(result.content, '');
   }
+});
+
+test('reports a page hidden from logged-out visitors at once instead of as expired', async () => {
+  const page = startExtraction({ domContent: '', summary: '', timeShown: false, scripts: [`{${GEO_BLOCK_PAGE_MARKER}}`] });
+  assert.equal((await page.result).status, 'login-needed');
 });
 
 test('keeps the saved text and tags when an update reads no text', () => {

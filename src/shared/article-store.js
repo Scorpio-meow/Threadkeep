@@ -1,10 +1,12 @@
 const ARTICLE_KEY_PREFIX = 'post:';
 const LEGACY_ARTICLES_KEY = 'savedArticles';
-const ARTICLE_UPDATE_FIELDS = ['timestamp', 'timestampTitle', 'content', 'tags', 'status', 'expiredAt', 'expiredReason', 'expiredCheckedAt', 'timestampUpdatedAt', 'embeddable', 'embeddableCheckedAt'];
+const ARTICLE_UPDATE_FIELDS = ['timestamp', 'timestampTitle', 'content', 'tags', 'status', 'expiredAt', 'expiredReason', 'expiredCheckedAt', 'timestampUpdatedAt', 'embeddable', 'embeddableReason', 'embeddableCheckedAt'];
 const THEME_PREFERENCE_KEY = 'themePreference';
 const SOUND_EFFECTS_KEY = 'soundEffects';
 const BACKGROUND_MUSIC_KEY = 'backgroundMusic';
 const EMBED_CHECK_TIMEOUT_MS = 10000;
+const GEO_BLOCKED_REASON = 'geo-blocked';
+const GEO_BLOCK_PAGE_MARKER = '"tracePolicy":"barcelona.geoBlockPage"';
 const SAVE_MEDIA_MESSAGE = 'save-media';
 const EMBED_THEME = 'auto';
 function applyEmbedTheme(embedCode) {
@@ -56,27 +58,47 @@ function getThreadsEmbedPath(postLink) {
   }
   return '';
 }
-async function checkEmbeddable(embedUrl) {
+async function fetchAsVisitor(url) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), EMBED_CHECK_TIMEOUT_MS);
   try {
-    const response = await fetch(embedUrl, { credentials: 'omit', cache: 'no-store', signal: controller.signal });
-    if (response.status === 500) return false;
-    if (response.ok && (await response.text()).includes('class="Embed"')) return true;
-  } catch (_) { } finally {
+    const response = await fetch(url, { credentials: 'omit', cache: 'no-store', signal: controller.signal });
+    return { ok: response.ok, status: response.status, html: response.ok ? await response.text() : '' };
+  } catch (_) {
+    return { ok: false, status: 0, html: '' };
+  } finally {
     clearTimeout(timer);
   }
-  return null;
 }
-function applyEmbeddableResult(article, embeddable) {
-  if (typeof embeddable !== 'boolean') return false;
-  article.embeddable = embeddable;
+async function checkEmbeddable(embedUrl) {
+  const embed = await fetchAsVisitor(embedUrl);
+  if (embed.html.includes('class="Embed"')) return { embeddable: true, reason: '' };
+  if (embed.status !== 500 && !embed.html.includes('class="EmbedError"')) return null;
+  const post = await fetchAsVisitor(embedUrl.replace(/\/embed$/, ''));
+  if (!post.ok) return { embeddable: false };
+  return { embeddable: false, reason: post.html.includes(GEO_BLOCK_PAGE_MARKER) ? GEO_BLOCKED_REASON : '' };
+}
+function applyEmbeddableResult(article, result) {
+  if (typeof result?.embeddable !== 'boolean') return false;
+  article.embeddable = result.embeddable;
   article.embeddableCheckedAt = new Date().toISOString();
+  if (result.reason) {
+    article.embeddableReason = result.reason;
+  } else if (result.reason === '') {
+    delete article.embeddableReason;
+  }
   return true;
 }
 function pickEmbeddableFields(article) {
   if (typeof article.embeddable !== 'boolean') return {};
-  return { embeddable: article.embeddable, embeddableCheckedAt: article.embeddableCheckedAt || '' };
+  return {
+    embeddable: article.embeddable,
+    ...(!article.embeddable && article.embeddableReason ? { embeddableReason: article.embeddableReason } : {}),
+    embeddableCheckedAt: article.embeddableCheckedAt || ''
+  };
+}
+function isHiddenFromVisitors(article) {
+  return article?.embeddable === false && article.embeddableReason === GEO_BLOCKED_REASON;
 }
 function getTagGroups(articles) {
   const groups = new Map();

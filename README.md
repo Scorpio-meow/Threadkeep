@@ -9,7 +9,7 @@
 [介紹頁](https://scorpio-meow.github.io/Threadkeep/) · [Threadfolio 範例網站](https://scorpio-meow.github.io/Threadfolio-Example/) · [回報問題](https://github.com/Scorpio-meow/Threadkeep/issues/new/choose) · [版本紀錄](./CHANGELOG.md)
 
 [![Website](https://img.shields.io/badge/Website-GitHub_Pages-D12F35?style=for-the-badge&logo=githubpages&logoColor=white)](https://scorpio-meow.github.io/Threadkeep/)
-[![Version](https://img.shields.io/badge/version-2.11.0-blue?style=for-the-badge)](./manifest.json)
+[![Version](https://img.shields.io/badge/version-2.11.1-blue?style=for-the-badge)](./manifest.json)
 [![Manifest](https://img.shields.io/badge/Manifest-V3-brightgreen?style=for-the-badge&logo=googlechrome&logoColor=white)](https://developer.chrome.com/docs/extensions/mv3/intro/)
 [![License](https://img.shields.io/badge/license-MIT-yellow?style=for-the-badge)](./LICENSE)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-success?style=for-the-badge)](#技術規格)
@@ -181,7 +181,7 @@ flowchart LR
 - **點擊委派與對話框偵測**：在 `document` 以捕獲階段掛一個點擊監聽，只有點到「內嵌程式碼」時才擷取貼文內容；`MutationObserver` 只負責在 DOM 變動後（每個畫面影格最多一次）檢查是否出現內嵌對話框，並替還沒有按鈕的貼文加上 Threadkeep 按鈕。只有在點擊之後，才會每 250ms（`EMBED_DIALOG_POLL_MS`）檢查一次內嵌碼是否出現，最多等 8 秒（`EMBED_DIALOG_TIMEOUT_MS`）。
 - **主動式偵測機制**：透過 `processOpenEmbedDialogs` 函式，即使對話框由非擴充功能按鈕開啟，也能自動解析對話框中的唯讀輸入框並儲存。
 - **「自動」主題內嵌碼**：Threads 內嵌對話框一打開預設是「白色」主題。2.9.0 起，儲存前會在 `<blockquote>` 加上 `data-theme="auto"`，結果與對話框裡「自動」主題的程式碼相同；嵌進網頁後會依讀者系統的淺色／深色設定切換。2.8.0（含）以前存的貼文，會在下次開啟 Popup 或控制面板時自動轉換（細節見[內嵌碼「自動」主題](#3-內嵌碼自動主題)）。
-- **存檔後檢查內嵌可用性**：在 Threads 儲存貼文後，`content.js` 會在背景以不帶 Cookie 的請求檢查一次 Threads 是否提供這篇的內嵌卡片，結果寫入 `embeddable` 與 `embeddableCheckedAt`。
+- **存檔後檢查內嵌可用性**：在 Threads 儲存貼文後，`content.js` 會在背景以不帶 Cookie 的請求檢查一次 Threads 是否提供這篇的內嵌卡片，結果寫入 `embeddable`、`embeddableReason` 與 `embeddableCheckedAt`。
 - **上下文保護封裝**：內建 `safeStorageGet` 與 `safeStorageSet`，自動檢查擴充功能執行環境的生命週期（`isExtensionAlive`），避免擴充功能更新或重載時拋出未捕獲的 `Extension context invalidated` 例外。
 
 ### 圖片與影片
@@ -278,7 +278,7 @@ Popup 與控制面板都提供 6 種篩選與 6 種排序。
   - **媒體**：查看已存下的圖片、播放影片，並列出尺寸與檔案大小，每個檔案都能單獨下載。檔案切到這個分頁才讀取，不拖慢清單。
   - **原始碼與中繼資料**（Embed Code & Metadata）：檢視完整內文、乾淨的 `<blockquote>` 代碼與貼文中繼屬性對照表格。
 - **寬度與高度自適應**：抽屜最寬 560px（窄螢幕時等於視窗寬），內嵌卡片隨抽屜寬度縮放；高度由注入至 iframe 的 Content Script 量測 `.Embed` 容器後回報，長短貼文皆精準貼合，不留多餘空白或捲軸。
-- **實際載入狀態回饋**：區分「載入中」「載入逾時（10 秒）」與「載入失敗」三種狀態，逾時或失敗時顯示錯誤說明與「重新載入」按鈕；若該貼文沒有可用連結，則直接提示改看「媒體」或「原始碼與中繼資料」分頁。Threads 不提供內嵌的貼文（`/embed` 回 HTTP 500）會顯示中文說明，不會出現 Meta 的英文錯誤頁。
+- **實際載入狀態回饋**：區分「載入中」「載入逾時（10 秒）」與「載入失敗」三種狀態，逾時或失敗時顯示錯誤說明與「重新載入」按鈕；若該貼文沒有可用連結，則直接提示改看「媒體」或「原始碼與中繼資料」分頁。Threads 不提供內嵌的貼文會顯示中文說明，不會出現 Meta 的錯誤頁。
 - **帶著登入狀態預覽**：預覽從 `www.threads.com` 載入，會沿用瀏覽器的 Threads 登入狀態；只開放登入者觀看的貼文（例如被列為敏感內容），登入 Threads 後也能預覽。這類貼文的內嵌碼放到網站上時，只有已登入 Threads、且瀏覽器允許第三方 Cookie 的訪客看得到。
 - **快捷鍵與導覽**：支援 `ESC`、點背景或關閉鈕關閉，左／右方向鍵切換上一篇／下一篇貼文（背後對應的卡片會捲到可見範圍並加上外框），一鍵複製內嵌碼及直接開啟原文；關閉後焦點回到正在預覽的那張卡片。載入中顯示吉祥物動畫。
 
@@ -293,7 +293,7 @@ Popup 與控制面板都提供 6 種篩選與 6 種排序。
   - 若貼文被刪除、轉為私密或發生轉導（`redirected`），系統將自動標記為 `expired` 並記錄原因。
   - 若頁面文字或標題出現不存在或已移除的訊息（例如「此頁面無法使用」「此串文已被移除」「Page Not Found」），將記錄為 `post-not-found`；只是找不到貼文元素時會等到 60 秒上限後記為失敗，不標記失效。
   - 若下次更新時貼文恢復可存取狀態，系統會自動清除失效標記並恢復為 `active`。
-- **內嵌可用性檢查**：每篇在背景分頁裡以同源、不帶 Cookie 的請求打一次 `/embed`，結果寫入 `embeddable` 與 `embeddableCheckedAt`。回 HTTP 500（例如只開放登入者觀看的貼文）記為 `false`，回 200 且含 `.Embed` 記為 `true`；逾時、限流或其他回應不寫入，保留上次的結論。必須在 threads.com 的分頁裡檢查，因為擴充功能頁面跨站請求 `/embed` 只會拿到 Threads 的一般頁面殼。在 Threads 儲存新貼文時，`content.js` 也會在背景檢查一次。
+- **內嵌可用性檢查**：每篇在背景分頁裡以同源、不帶 Cookie 的請求打一次 `/embed`，結果寫入 `embeddable` 與 `embeddableCheckedAt`。回 200 且含 `.Embed` 記為 `true`；回錯誤頁（200 且含 `.EmbedError`，或 HTTP 500）記為 `false`；逾時、限流或其他回應不寫入，保留上次的結論。記為 `false` 時會再以不帶 Cookie 的請求讀一次貼文頁，若是 Threads 的封鎖頁（`geoBlockPage`），`embeddableReason` 記為 `geo-blocked`，卡片標示「未登入看不到」，不會標成失效。必須在 threads.com 的分頁裡檢查，因為擴充功能頁面跨站請求 `/embed` 只會拿到 Threads 的一般頁面殼。在 Threads 儲存新貼文時，`content.js` 也會在背景檢查一次。
 
 ### 匯出與匯入
 
@@ -382,7 +382,7 @@ Popup 與控制面板都提供 6 種篩選與 6 種排序。
 | 格式 | 檔名 | 結構 | 適用情境與特點 |
 | :--- | :--- | :--- | :--- |
 | **僅內嵌碼**（Embed Only） | `threads-embed-codes-YYYY-MM-DD.js` | `const posts = ['<blockquote>...</blockquote>', ...];` | 給靜態網頁直接引用。每段內嵌碼以單引號字串輸出，反斜線與單引號都已跳脫。 |
-| **精選格式**（Featured Data） | `threads-featured-data-YYYY-MM-DD.js` | `const posts = [{ embedCode, postLink, author, content, tags, embeddable?, embeddableCheckedAt? }, ...];` | 給關聯專案 [Threadfolio](https://github.com/Scorpio-meow/Threadfolio-Example) 使用，`author` 會去除 `@` 前綴以便當作 key 或展示標籤。檢查過內嵌可用性的貼文才帶 `embeddable` 與 `embeddableCheckedAt`；網站只在 `embeddable === false` 且 iframe 載入失敗時改顯示「只限登入者觀看」的說明。 |
+| **精選格式**（Featured Data） | `threads-featured-data-YYYY-MM-DD.js` | `const posts = [{ embedCode, postLink, author, content, tags, embeddable?, embeddableReason?, embeddableCheckedAt? }, ...];` | 給關聯專案 [Threadfolio](https://github.com/Scorpio-meow/Threadfolio-Example) 使用，`author` 會去除 `@` 前綴以便當作 key 或展示標籤。檢查過內嵌可用性的貼文才帶 `embeddable` 與 `embeddableCheckedAt`，未登入看不到的貼文再帶 `embeddableReason`；網站只在 `embeddable === false` 且 iframe 載入失敗時改顯示「只限登入者觀看」的說明。 |
 | **完整備份**（Full Data） | `threads-full-data-YYYY-MM-DD.js` | `const posts = [{ embedCode, postLink, author, content, timestamp, timestampTitle, savedAt, tags, status, ... }, ...];` | 包含內文、時間、標籤、失效狀態與內嵌可用性（檢查過才有）等欄位，適用於跨裝置備份、資料遷移與災難還原。不含 `id`，匯入時會重新產生。 |
 | **JSON** | `threads-full-data-YYYY-MM-DD.json` | `[{ embedCode, postLink, author, content, ... }, ...]` | 欄位與完整備份相同，但不是 `.js` 檔，其他程式可以直接讀取，也能再匯入或貼上到 Popup。 |
 | **Markdown** | `threads-posts-YYYY-MM-DD.md` | 每篇一個二級標題（作者與發文時間），接著內文、標籤與貼文連結 | 適合 Obsidian、Notion 之類的筆記軟體。內文裡的 `*`、`#`、`[` 等符號會跳脫，不會變成格式。不能匯入。 |
@@ -524,11 +524,11 @@ flowchart TD
 - 這代表貼文可能已被原作者刪除、帳號被設為私密，或原作者封鎖了匿名存取。
 - 背景分頁若確認頁面不存在（例如 404 或已刪除），也會判定為失效。
 - 若貼文隨後恢復正常，下一次更新時系統偵測到內容，就會自動把它回復為 `active`。
-- 只開放登入者觀看的貼文（例如被列為敏感內容），在已登入 Threads 的瀏覽器裡更新時會正常載入，不會被標成失效；未登入時會被導回 Threads 首頁，記為 `redirected`。
+- 只開放登入者觀看的貼文，在已登入 Threads 的瀏覽器裡更新時會正常載入，不會被標成失效。未登入時，若 Threads 顯示封鎖頁，會保留存下的內容並提示登入後才能更新；若被導回 Threads 首頁，則記為 `redirected`。
 
 ### 即時預覽顯示「Threads 不提供這篇貼文的內嵌卡片」？
 
-- Threads 對這篇的 `/embed` 回了 HTTP 500。可能是貼文已刪除、不公開，或只開放登入的使用者觀看。
+- Threads 對這篇的 `/embed` 回了錯誤頁。可能是貼文已刪除、不公開，或只開放登入的使用者觀看。
 - 若是只開放登入者觀看，在這個瀏覽器登入 threads.com 後按「重新載入」即可預覽。這類貼文的內嵌碼放到網站上時，只有已登入 Threads、且瀏覽器允許第三方 Cookie 的訪客看得到，其他訪客只能點連結到 Threads 觀看。
 - 開發者工具裡的 `Error with Permissions-Policy header: Unrecognized feature: 'attribution-reporting'`（以及 `shared-storage`、`shared-storage-select-url`）是 Meta 回應標頭宣告了瀏覽器不認得的功能，正常的貼文也會出現，與載入失敗無關。
 
@@ -757,7 +757,7 @@ sequenceDiagram
     Modal->>Iframe: 動態調整 iframe.style.height = targetHeight (100~5000px)
     alt 載入完成
         Modal->>Modal: 清除計時器，隱藏載入動畫，呈現貼合的原生預覽
-    else Threads 不提供內嵌（HTTP 500）
+    else Threads 不提供內嵌（錯誤頁）
         Content->>Modal: window.postMessage ({ type: 'THREADS_EMBED_ERROR' })
         Modal->>User: 顯示中文說明，隱藏 Meta 錯誤頁
     else 逾時或載入失敗
@@ -953,10 +953,10 @@ for (const article of articlesNeedingUpdate) {
 
 1. **取消與暫停**：每一輪開頭先檢查「停止」；按下暫停時先把已完成的部分寫回，再每 150ms 檢查一次是否繼續。
 2. **重用工作分頁**：`getOrCreateWorkerTab` 回傳同一個背景分頁，`fetchPostInfoWithReusableTab` 在其中載入貼文並解析；同一個分頁也用來檢查內嵌可用性。
-3. **失效判定**：回傳 `expired` 時記錄原因（`redirected`、`post-not-found`、`fallback-summary`）；成功時由 `applyActivePostInfo` 清除失效標記，並寫回 `timestamp`、`timestampTitle`、`content` 與 `tags`；這次沒讀到內文、但這篇原本已有內文時，保留原本的 `content` 與 `tags`；回傳 `null` 時記為失敗並關閉工作分頁。擴充功能沒有 `tabs` 權限，只讀得到 Threads 網域的分頁網址，所以被導到 Threads 以外網域的貼文會記為失敗，不會被標成 `redirected` 失效；導回 Threads 首頁等站內轉址仍會標成失效。
+3. **失效判定**：回傳 `expired` 時記錄原因（`redirected`、`post-not-found`、`fallback-summary`）；回傳 `login-needed`（這個瀏覽器沒登入，只看得到封鎖頁）時清除失效標記、保留原本的內容，並計入失敗；成功時由 `applyActivePostInfo` 清除失效標記，並寫回 `timestamp`、`timestampTitle`、`content` 與 `tags`；這次沒讀到內文、但這篇原本已有內文時，保留原本的 `content` 與 `tags`；回傳 `null` 時記為失敗並關閉工作分頁。擴充功能沒有 `tabs` 權限，只讀得到 Threads 網域的分頁網址，所以被導到 Threads 以外網域的貼文會記為失敗，不會被標成 `redirected` 失效；導回 Threads 首頁等站內轉址仍會標成失效。
 4. **分批寫回與重繪**：每累積 20 篇（`UPDATE_PERSIST_BATCH_SIZE`）寫回一次，只重繪這一張卡片；佇列結束後在 `finally` 關閉工作分頁、寫回剩餘的更新，再整體重繪清單與標籤雲、作者雲。
 
-- **分批合併寫回**：`flushPendingUpdates` 呼叫 `mergeArticleUpdates`，只讀取這批貼文各自的 key，把 `ARTICLE_UPDATE_FIELDS`（`timestamp`、`timestampTitle`、`content`、`tags`、失效狀態、`timestampUpdatedAt`、`embeddable`、`embeddableCheckedAt`）以記憶體中的值套到目前儲存的紀錄上再寫回，記憶體中沒有的欄位會從紀錄刪除；已不存在的 key 代表貼文在佇列期間被刪除，會直接略過。中途關閉頁面最多遺失最後未寫回的 19 篇更新結果，重新執行即可補上。
+- **分批合併寫回**：`flushPendingUpdates` 呼叫 `mergeArticleUpdates`，只讀取這批貼文各自的 key，把 `ARTICLE_UPDATE_FIELDS`（`timestamp`、`timestampTitle`、`content`、`tags`、失效狀態、`timestampUpdatedAt`、`embeddable`、`embeddableReason`、`embeddableCheckedAt`）以記憶體中的值套到目前儲存的紀錄上再寫回，記憶體中沒有的欄位會從紀錄刪除；已不存在的 key 代表貼文在佇列期間被刪除，會直接略過。中途關閉頁面最多遺失最後未寫回的 19 篇更新結果，重新執行即可補上。
 - **分頁生命週期**：工作分頁僅在擷取失敗、整個佇列結束（`finally`）或更新途中關閉控制面板（`pagehide`）時關閉，其餘時間重複使用，避免反覆開關分頁的成本。
 - **安全上限**：`fetchPostInfoWithReusableTab` 以 60 秒（`POST_FETCH_TIMEOUT_MS`）為上限，涵蓋分頁載入與頁面解析；逾時回傳 `null`，記為失敗並關閉工作分頁，不會標記為失效。注入頁面的解析器以 `MutationObserver` 觸發檢查，兩次檢查至少間隔 80ms（`POST_INFO_CHECK_INTERVAL_MS`）。
 
@@ -968,7 +968,7 @@ Threads 官方 `/embed` 頁面只會對父視窗送出一個不帶型別的數�
 window.parent.postMessage({ type: 'THREADS_EMBED_RESIZE', height: h }, parentOrigin);
 ```
 
-Threads 不提供內嵌的貼文（已刪除、不公開，或只開放登入的使用者觀看，例如被列為敏感內容），`/embed` 會回 HTTP 500 與 Meta 的錯誤頁；這類貼文的內嵌碼放到網站上，未登入 Threads 或封鎖第三方 Cookie 的訪客同樣顯示不出來。預覽從 `www.threads.com` 載入，會帶著瀏覽器的 Threads 登入狀態，所以只開放登入者觀看的貼文在已登入時可以正常預覽。iframe 一樣會觸發 `load`，所以 `content.js` 在 `/embed` 頁找不到 `.Embed` 容器時改送 `{ type: 'THREADS_EMBED_ERROR' }`。控制面板確認訊息來自目前的預覽 iframe 後，顯示自己的錯誤提示並隱藏錯誤頁，之後的 `load` 事件也不會再把狀態改回「已載入」。
+Threads 不提供內嵌的貼文（已刪除、不公開，或只開放登入的使用者觀看，例如被列為敏感內容），`/embed` 會回 Meta 的錯誤頁（目前是 HTTP 200 加 `.EmbedError`，以前是 HTTP 500）；這類貼文的內嵌碼放到網站上，未登入 Threads 或封鎖第三方 Cookie 的訪客同樣顯示不出來。預覽從 `www.threads.com` 載入，會帶著瀏覽器的 Threads 登入狀態，所以只開放登入者觀看的貼文在已登入時可以正常預覽。iframe 一樣會觸發 `load`，所以 `content.js` 在 `/embed` 頁找不到 `.Embed` 容器時改送 `{ type: 'THREADS_EMBED_ERROR' }`。控制面板確認訊息來自目前的預覽 iframe 後，顯示自己的錯誤提示並隱藏錯誤頁，之後的 `load` 事件也不會再把狀態改回「已載入」。
 
 `content.js` 會注入所有 threads.com 框架，包括其他網站嵌入的 Threads iframe，但只有在直接父視窗是本擴充功能的頁面時才送訊息：以 `location.ancestorOrigins[0]` 的 host 比對 `chrome.runtime.id`，相符才送出，而且 `postMessage` 只指定該來源，不用 `'*'`。其他網站嵌入的 Threads iframe 不會收到 `THREADS_EMBED_RESIZE` 或 `THREADS_EMBED_ERROR`，也就看不出瀏覽器裝了本擴充功能。
 
@@ -1044,6 +1044,7 @@ interface SavedArticle {
   expiredCheckedAt?: string;
   timestampUpdatedAt?: string;
   embeddable?: boolean;
+  embeddableReason?: 'geo-blocked';
   embeddableCheckedAt?: string;
 }
 ```
@@ -1064,7 +1065,8 @@ interface SavedArticle {
 | `expiredReason` | `string` | 失效原因：`redirected`、`post-not-found`、`fallback-summary` 或 `unknown`；從完整備份匯入時可能是空字串。 |
 | `expiredCheckedAt` | `string` | 最後一次標記失效的檢查時間（ISO 8601）。 |
 | `timestampUpdatedAt` | `string` | 最後一次由「更新貼文資料」成功更新的時間（ISO 8601）。 |
-| `embeddable` | `boolean` | 不帶 Cookie 時 Threads 是否提供內嵌卡片：`/embed` 回 HTTP 500 為 `false`，回 200 且含 `.Embed` 為 `true`；從未得出結論時不存在，之後的檢查沒有結論時保留上次的值。 |
+| `embeddable` | `boolean` | 不帶 Cookie 時 Threads 是否提供內嵌卡片：`/embed` 回 200 且含 `.Embed` 為 `true`，回錯誤頁（含 `.EmbedError`，或 HTTP 500）為 `false`；從未得出結論時不存在，之後的檢查沒有結論時保留上次的值。 |
+| `embeddableReason` | `'geo-blocked'` | 只在 `embeddable` 為 `false`，而且沒登入的人打開貼文頁會看到 Threads 的封鎖頁時存在。名稱取自該頁的 `geoBlockPage`，不代表已證實是地區限制：同一地點登入後可能看得到。貼文沒有被刪除，`status` 不會因此變成 `expired`。 |
 | `embeddableCheckedAt` | `string` | 最後一次得出 `embeddable` 結論的時間（ISO 8601）。 |
 
 #### 圖片與影片
@@ -1144,7 +1146,7 @@ git clone https://github.com/Scorpio-meow/Threadkeep.git
 | [llms.txt](./llms.txt) | 給 AI 代理、LLM 檢索工具與 RAG 索引系統的結構化摘要（英文），包含核心模組路徑、資料模型、核心演算法與關聯專案資訊 |
 | [介紹頁](https://scorpio-meow.github.io/Threadkeep/) | 功能導覽、互動清洗示範與安裝教學 |
 
-目前版本是 **2.11.0**：Threads 每篇貼文旁多一顆 Threadkeep 按鈕，點一下就存；儲存時一併存下原圖和最高畫質影片，可在控制面板的「媒體」分頁查看；匯出多了「含圖片和影片」、JSON、Markdown 與 CSV；短音效與背景音樂全部重做。完整內容見 [CHANGELOG.md](./CHANGELOG.md#2110---2026-12-27)。
+目前版本是 **2.11.1**：認得 Threads 新的內嵌錯誤頁，沒登入就看不到的貼文會標示「未登入看不到」，匯出也帶上原因。2.11.0 起，Threads 每篇貼文旁多一顆 Threadkeep 按鈕，點一下就存；儲存時一併存下原圖和最高畫質影片，可在控制面板的「媒體」分頁查看；匯出多了「含圖片和影片」、JSON、Markdown 與 CSV；短音效與背景音樂全部重做。完整內容見 [CHANGELOG.md](./CHANGELOG.md#2111---2026-12-27)。
 
 ---
 

@@ -329,7 +329,7 @@ function parseJsEmbedFile(content) {
   }
   return validateImportedArticles(articles);
 }
-const IMPORT_TEXT_FIELDS = ['content', 'author', 'postLink', 'embedCode', 'timestamp', 'timestampTitle', 'savedAt', 'status', 'expiredAt', 'expiredReason', 'expiredCheckedAt', 'timestampUpdatedAt', 'embeddableCheckedAt'];
+const IMPORT_TEXT_FIELDS = ['content', 'author', 'postLink', 'embedCode', 'timestamp', 'timestampTitle', 'savedAt', 'status', 'expiredAt', 'expiredReason', 'expiredCheckedAt', 'timestampUpdatedAt', 'embeddableReason', 'embeddableCheckedAt'];
 function getImportProblem(item) {
   if (!item || typeof item !== 'object' || Array.isArray(item)) return '不是貼文資料';
   if (item.id != null && typeof item.id !== 'string' && typeof item.id !== 'number') return 'id 必須是文字';

@@ -845,11 +845,11 @@ function extractTags(text, container = null) {
 async function recordEmbeddable(storageKey, postLink) {
   const embedPath = getThreadsEmbedPath(postLink);
   if (!embedPath) return;
-  const embeddable = await checkEmbeddable(location.origin + embedPath);
+  const result = await checkEmbeddable(location.origin + embedPath);
   try {
     const stored = await safeStorageGet([storageKey]);
     const article = stored[storageKey];
-    if (article && applyEmbeddableResult(article, embeddable)) {
+    if (article && applyEmbeddableResult(article, result)) {
       await safeStorageSet({ [storageKey]: article });
     }
   } catch (error) {
