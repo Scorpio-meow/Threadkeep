@@ -1,48 +1,87 @@
 # Threadkeep
-> Lightweight pure front-end browser extension built on Google Chrome Extensions Manifest V3 for automatically capturing, sanitizing, managing, previewing, and exporting Threads post embed codes together with their structured metadata.
+> Chrome Manifest V3 extension that saves Threads posts in the browser: the official embed code, the author's original text, metadata, images, and videos. Saved posts can be searched, previewed, updated in batches, and exported. Plain JavaScript, no dependencies, no build step.
 
 ## Core Metadata
-- Project Name: Threadkeep (renamed in 2.7.0; formerly "Threads Code Saver" / 「Threads 程式碼儲存器」). The repository was renamed from `threads-embedded-code` to `Threadkeep` (GitHub redirects the old repository URL; the old GitHub Pages URL does not redirect, so use https://scorpio-meow.github.io/Threadkeep/). Console messages use the `[Threadkeep]` prefix.
-- Current Version: 2.12.0 (the post text is read from the page's own data instead of the visible page; saving a post again only adds missing media and never replaces or deletes stored files; the media export updates an earlier `Threadkeep-YYYYMMDD-HHMMSS` folder in place; many fixes for quoted posts, updates, imports, and exports; since 2.11.1, posts hidden from visitors who are not logged in are recognized, labelled "未登入看不到" in the dashboard, and exported with `embeddableReason`; since 2.11.0, a Threadkeep button beside the bookmark on every Threads post saves it in one click; the largest images and highest-quality videos are stored in IndexedDB with each post and shown in the dashboard's media tab; new exports: a folder with media, JSON, Markdown, and CSV; all sound effects and the background music were remade; since 2.9.0, embed codes are saved with the "自動" (auto) theme; see the 2.12.0 entry in CHANGELOG.md)
-- Specification: Google Chrome Extensions Manifest V3
-- Tech Stack: Pure Native JavaScript (ES6+), HTML5, CSS3 Custom Properties with `light-dark()`, the Popover API, and the Web Audio API (Zero external dependencies, zero compilation/build step). `manifest.json` sets `minimum_chrome_version` to 123 because of `light-dark()`.
-- Data Persistence: Browser local storage (chrome.storage.local with the `unlimitedStorage` permission, so the default 10MB quota does not apply; privacy-first) for text, and the extension's own IndexedDB (`threadkeep-media`) for images and videos. Saved data never leaves the browser; network access is limited to Threads domains (live preview, background updates, and the embeddable check after each save), the Threads media hosts `*.cdninstagram.com` and `*.fbcdn.net` (image and video downloads), plus the Google Fonts stylesheet that theme.js appends as a `<link>` after the first frame (`requestAnimationFrame` then `setTimeout`). An `@import` in ui.css, or a `<link>` added while `<head>` is still parsing, blocks first paint for as long as the font host does not answer; fonts now swap in after the first paint. Sound effects and background music ship inside the extension (`sounds/`).
-- Accessibility: In-page modals only (no native confirm/alert/prompt), focus trapping, live regions, 4.5:1 contrast, undersized button hit targets enlarged to at least 24x24px (checkboxes are 16x16px, a known limitation), font sizes limited to 12/14/16/20px, prefers-reduced-motion support (also stops the ambient light, cursor spotlight, and card entrance animations), system or manually chosen light/dark themes, forced-colors (Windows High Contrast) styles, pausable toasts, optional sound that only supplements visible and announced feedback; axe-core 4.10.2 reports no violations on 10 popup/dashboard states in light and dark
+- Project Name: Threadkeep (renamed in 2.7.0 from "Threads Code Saver" / 「Threads 程式碼儲存器」; the repository was called `threads-embedded-code`)
+- Current Version: 2.12.1 (the overwrite import now warns that media is deleted too; keyboard focus, contrast, and screen reader fixes; restructured docs. 2.12.0: reads post text from Threads' own page data; saving again only adds missing media; the media export can update an earlier folder; many fixes for quoted posts, updates, imports, and exports; see CHANGELOG.md)
+- Platform: Chrome Manifest V3, Chrome 123 or later (`minimum_chrome_version`, needed for CSS `light-dark()`), and other Chromium browsers
+- Tech Stack: native JavaScript, HTML, and CSS custom properties, plus the Popover API, Web Audio API, IndexedDB, and File System Access API
+- Data Persistence: text in `chrome.storage.local`, images and videos in the extension's IndexedDB database `threadkeep-media`. Saved data never leaves the browser, and there is no backend.
+- Network Access: Threads (preview, updates, embeddable check), the Threads media hosts `*.cdninstagram.com` and `*.fbcdn.net` (downloads), and the Google Fonts stylesheet
+- Interface Language: Traditional Chinese only
 - License: MIT ([LICENSE](./LICENSE))
 - Source Repository: https://github.com/Scorpio-meow/Threadkeep
-- Companion Showcase Site: Threadfolio, live example https://scorpio-meow.github.io/Threadfolio-Example/, source https://github.com/Scorpio-meow/Threadfolio-Example (consumes exported featured post data as its primary dataset)
+- Website: https://scorpio-meow.github.io/Threadkeep/
+- Companion Site: Threadfolio, a showcase that uses the featured export as its data source. Example: https://scorpio-meow.github.io/Threadfolio-Example/, source: https://github.com/Scorpio-meow/Threadfolio-Example
 
 ## Core Files
-- [manifest.json](./manifest.json): Extension configuration manifest declaring Manifest V3 specs, permissions (storage, unlimitedStorage, scripting; no `tabs` permission, since the worker tab only needs `chrome.tabs.create`/`update`/`remove` and the Threads host permissions expose its URL), host matches for threads.com and threads.net, `all_frames: true` content script injection (`article-store.js`, `sound.js`, then `content.js`), strict CSP headers, `minimum_chrome_version: "123"`, and `web_accessible_resources` that expose only `sounds/save.ogg` and `sounds/error.ogg` to the four Threads hosts.
-- [background.js](./src/background/background.js): Service worker (`importScripts` of article-store.js, mp4-merge.js, media-store.js). It handles two messages by injecting `readPostFromPage(postCode, waitLimitMs, storedMediaCount)` (`null` = text only) into the Threads tab with `world: 'MAIN'`, because the page's own data store and the video manifest are only visible there. `read-original-text` (`READ_ORIGINAL_TEXT_MESSAGE`) returns `{ text }`: the author's original caption found by post code in the page's Relay store or, before that store is ready, in the server JSON inside the page source (`script[type="application/json"]`); an empty string when the post certainly has no text, or `null` when the data cannot be read in time. `save-media` (`SAVE_MEDIA_MESSAGE`) returns `{ items, expectedCount }` and waits until the expected number of files is on the page, or not at all when that many are already stored. `read-original-text` always waits up to 3 seconds (`CLICK_WAIT_LIMIT_MS`), also during updates, because content.js sends it without a `tabId`. `save-media` waits up to 3 seconds after a click and up to 15 seconds when the dashboard passes a `tabId` for an update (`UPDATE_WAIT_LIMIT_MS`). The items are the post's own images (largest `srcset` candidate) and videos in DOM order, skipping media inside a quoted card (a nested `[data-pressable-container]` that has its own `time[datetime]`), external link thumbnails, and audio-only music. For each video it takes the largest picture track and the audio track of the DASH manifest, or `hdSrc` when there is no manifest (logged-out pages); a single-video post whose video is not drawn (a podcast clip shown as a transcript) uses `video_dash_manifest` from the page data; if that download fails it uses the mp4 from the official `/embed` page, which is not stored when it may duplicate a stored video that has no `slot`. Only `https` URLs on `cdninstagram.com` / `fbcdn.net` are fetched. Only missing files are downloaded (`findMissingMedia` compares each file's `slot`, or the number of files per type when a stored or found file has no slot; when the post is known to be incomplete it downloads the candidates, compares sizes, and only adds the `slot` to a file that is already stored); stored files are never replaced or deleted by saving again. Downloads of the same post run one after another, and nothing is written once the post has been deleted. The reply is `{ total, failed }` or `{ error }`.
-- [media-store.js](./src/shared/media-store.js): IndexedDB layer shared by the service worker, the popup, and the dashboard. Store `files`, key `[postKey, position]`, fields `type` (`image` | `video`), `blob`, `size`, `slot` (index of the media among all media of the post, from 0; absent on records saved by 2.11.1 or earlier and when the page does not show the position), `width`, `height` (images only), `savedAt`. Provides per-post reads and deletes, deletion by type, usage totals, and `discardOrphanMedia`, which removes files whose post record no longer exists.
-- [mp4-merge.js](./src/background/mp4-merge.js): `mergeMp4Tracks(videoBuffer, audioBuffer)` joins the separate fragmented-MP4 picture and sound files into one mp4 without re-encoding: it rebuilds `moov`, interleaves fragments by time, and renumbers track ids and sequence numbers.
-- [theme.js](./src/shared/theme.js): Theme preference script loaded in the `<head>` of the popup and dashboard; applies the cached `data-theme` immediately, syncs with `chrome.storage.local`, and wires the "外觀" select inside the dashboard's 「設定」 popover menu. It also appends the Google Fonts stylesheet as a `<link>` after the first frame, so the font request never blocks first paint.
-- [article-store.js](./src/shared/article-store.js): Shared storage layer loaded by the content script, the service worker, the popup, and the dashboard. It derives each post's storage key, migrates the legacy `savedArticles` array, reads, writes, and removes individual records, merges batch-update fields into stored records, and applies per-key `chrome.storage.onChanged` events to an in-memory list. It also holds the preference storage keys (`THEME_PREFERENCE_KEY` = `themePreference`, used by theme.js and content.js; `SOUND_EFFECTS_KEY` = `soundEffects` and `BACKGROUND_MUSIC_KEY` = `backgroundMusic`, used by sound.js) the shared embeddable-check helpers (`getThreadsEmbedPath`, `checkEmbeddable`, `applyEmbeddableResult`, `pickEmbeddableFields`, `isHiddenFromVisitors`). `isThreadsPostLink` accepts only `https://` threads.com / threads.net URLs without whitespace; `buildThreadsEmbedCode(postLink)` returns `''` for any other link and otherwise builds the official embed code (always `data-theme="auto"`) with `postLink` and the post id passed through `escapeHtml`; `unescapeHtml` turns a link taken from embed markup back into a plain URL; `rebuildStoredEmbedCodes`, called by `loadArticleRecords`, turns `&amp;` in stored post links back into `&` and replaces every stored non-empty `embedCode` with `buildThreadsEmbedCode(postLink)` (empty when the link is not a Threads URL) and writes back only the changed records, so data imported unchecked by versions before 2.10 is cleaned on the next open. If that write fails it logs a warning and still returns the rebuilt list, so the popup and dashboard keep loading and the next open retries.
-- [content.js](./src/content/content.js): Primary Content Script. On Threads pages `addSaveButtons` appends a Threadkeep button (archive-box icon) to the action row of every post (`[data-pressable-container]`), next to Threads' own bookmark, which it never touches; `findActionRow` identifies the row as the first one holding at least 3 icon buttons (temporary posts have only three), so it does not depend on class names or UI language. Clicking it runs `savePost`, which reads the permalink from the link around the first `time[datetime]` (so a quoted post is never saved by mistake) and builds the embed code with `buildThreadsEmbedCode` without opening the embed dialog. Saved posts show a champagne check mark, kept in sync through `chrome.storage.onChanged` (`trackSavedState`). A delegated capture-phase listener also handles clicks on the "Get embed code" item; it checks for the official embed dialog at most once per animation frame after DOM mutations (no periodic polling), intercepts the dialog, and after a click waits up to 8 seconds (`EMBED_DIALOG_TIMEOUT_MS`, checking every 250ms) for the embed code before reporting a missing dialog or empty dialog; if Threads shows its own error message ("發生錯誤…技術錯誤" / "Something went wrong", outside post containers) during that wait, it stops and reports immediately that Threads failed and the post was not saved. The dialog opens on Threads' default "白色" (light) theme, so only the post link is taken from the captured code and the embed code is built with `buildThreadsEmbedCode`; the result matches the dialog's "自動" (auto) theme code exactly. The text comes from `readOriginalText` (the author's original, not Threads' automatic translation); only when that returns `null` does it extract top-level text containers from the screen and strip UI noise. Every save or error notification also calls `playSound('save')` or `playSound('error')` from sound.js. Inside `/embed` iframes it switches to `handleEmbedFrameResize()` and reports the measured `.Embed` height to the parent window.
-- [styles.css](./src/content/styles.css): Injected styles for Threads web pages: the per-post save button (default and saved states, dark mode via Threads' `.__fb-dark-mode` class) and the notification (ink #1a1814 with a champagne hairline, #22201c in dark mode, red for errors), including live-region toast styling and prefers-reduced-motion fallbacks.
-- [ui.css](./src/shared/ui.css): Shared design system loaded by the popup and the dashboard before their own stylesheets: `light-dark()` color tokens, fonts and font sizes, radii, motion curves, and shared components (`.btn` variants, `.field`, `.select`, `.search`, `.check`, `.switch` with `role="switch"`, `.menu` popovers, `.modal-*`, `.choice-*`, `.toast*`, `.tag-chip`, `.badge`, `.empty-state`, `.copy-btn` feedback), the drifting ambient light (`body::before`), the cursor spotlight (`.pointer-glow`), the per-card spotlight (`.article-card::before`), and reduced-motion / forced-colors fallbacks.
-- [ui.js](./src/shared/ui.js): Shared behavior. `setupMenus()` positions each `.menu[popover]` under its `popovertarget` trigger (flipping above when there is no room, aligned to the trigger's end unless `data-align="start"`), closes it after a `button.menu-item` click, and closes open menus on resize. `setupAmbientLight()` tracks the pointer (ignoring touch) with at most one `requestAnimationFrame` per frame, writing `--pointer-x`/`--pointer-y` on a leaf `.pointer-glow` element appended to `<body>` (so the inherited custom properties never invalidate the whole tree), setting `data-pointer="active"` on `<html>` only when it changes (removed on mouseleave), and `--spot-x`/`--spot-y` on the hovered `.article-card`. It also holds the helpers both pages share: `showToast`, `showUndoToast(message, { onUndo, onExpire })` (a new undo toast expires the previous one, which runs its `onExpire`; a failing `onUndo` or `onExpire` logs the error and shows an error toast instead of failing silently), `announce` for `#liveStatus`, `showCopyFeedback`, the card focus helpers (`captureCardFocus`, `restoreCardFocus`, `focusArticleCardAt`, `focusRestoredArticle`), `setArticleListSemantics`, and the modal keyboard handling (`handleModalKeydown`, Esc to dismiss, Tab trapped inside).
-- [article-list.js](./src/shared/article-list.js): List logic shared by the popup and the dashboard (loaded after sound.js, before the page script): `sanitizeUrl`, `isExpiredArticle`, `formatTime`/`formatFullTime`, `getArticleLabel`, cached search text and `filterArticles(articles, filter, value, searchInput)`, `sortArticleList(articles, sort)`, `stripScriptTags`, `getExportTargets`, the selection helpers and export buttons both pages share (`pruneSelection`, `toggleSelectAll`, `clearSelection`, `setupExportButtons`), `cloneCardIcon`, the six text exporters (`exportEmbedCodes`, `exportFeaturedData`, `exportFullData`, `exportJson`, `exportMarkdown`, `exportCsv`), `parseJsEmbedFile`, `parsePastedText` (JSON when the text starts with `[` or `{`, otherwise the `.js` formats), `readImportFile` (the same rule applied to a file's content, whatever its extension), and `getNewImportedArticles` for merge imports.
-- [sound.js](./src/shared/sound.js): Sound layer shared by the popup, the dashboard, and the content script. It reads `soundEffects` (anything but `false` means on) and `backgroundMusic` (only `true` means on) and follows `chrome.storage.onChanged`. `playSound(name)` fetches `chrome.runtime.getURL('sounds/<name>.ogg')` once, decodes it with `AudioContext.decodeAudioData`, and plays it at gain 0.6, silently skipping when the audio context cannot start. `setupBackgroundMusic()` (dashboard only) streams `sounds/background-music.ogg` through a looping `<audio>` element connected with `createMediaElementSource` to a gain node (gain 0.3, 1.8s fade-in, 0.4s fade-out), so the track is never decoded into a full PCM buffer; it pauses when the tab is hidden and resumes from the same point when visible, and waits for the first pointerdown/keydown when autoplay is blocked. `setupSoundSwitches()` binds the two switches and plays the save sound when effects are turned on.
-- [sounds/](./sounds/): Ogg Opus 48kHz assets rendered with the local XSXB-Band studio from CC0 sampled instruments, with the touch layer of the effects synthesized by shouzhuo-sfx (no generative model): `save`, `copy`, `delete`, `undo`, `complete`, `error` (mono, about 56 kbps, 0.17-0.78s, synthesized touch sounds layered with marimba and pizzicato strings in C major) and `background-music` (stereo, about 96 kbps, an exactly 120-second seamless loop of light jazz for marimba, pizzicato strings, double bass, and vibraphone at 96 BPM).
-- [popup.html](./src/popup/popup.html): 480x600px browser toolbar popup markup: a header with 「開啟控制面板」 and a 「更多」 popover menu (six text exports with hints, 「匯入…」, 「清除全部」), search, filter and sort selects, a list bar (select-all, count, 「已選取 N 篇」, 「取消選取」), the single-column card list, and the confirm, import-source, import-paste, and import-mode modals.
-- [popup.css](./src/popup/popup.css): Popup layout only (header, toolbar, list bar, single-column cards with hairline borders); shared components come from ui.css.
-- [popup.js](./src/popup/popup.js): Toolbar popup controller supporting debounced keyword search (180ms), 6 sorting rules, 6 filter categories, single-item maintenance, undoable deletion, in-page modals, file/paste import, selection-aware export, and sound effects.
-- [dashboard.html](./src/dashboard/dashboard.html): Full-page dashboard (控制面板) markup: a glass top bar (brand, search, 「前往 Threads」, the 「設定」 popover with the theme select and the sound/music switches), a sidebar `nav` (welcome card, 2x2 view grid, tag cloud, author cloud, 資料 buttons with the export popover and update progress), the masonry card list with its header and batch bar, the preview drawer (loading and error states), and confirmation/import modals.
-- [dashboard.css](./src/dashboard/dashboard.css): Dashboard layout: top bar, sidebar view grid and clouds, the 4px-row masonry grid, card states, the preview drawer and scrim, responsive rules (single column under 760px), and forced-colors overrides.
-- [dashboard.js](./src/dashboard/dashboard.js): Dashboard core controller managing filter navigation, masonry sizing, the preview drawer, the sequential asynchronous update queue (with pause/resume/cancel signals), tag/author clouds, batch operations, undo snapshots, in-page confirmation dialogs, the greeting card, and sound/music wiring.
-- [icons/](./icons/): Extension icons at 16, 32, 48, and 128 px (`icon-16.png`, `icon-32.png`, `icon-48.png`, `icon-128.png`).
-- [images/](./images/): `mascot-320.webp`, the scorpion-cat mascot shown in the popup and dashboard empty states (no saved posts, or no posts matching the current filter), the dashboard welcome card, and the preview drawer while it loads. It is a copy of `docs/assets/img/mascot-320.webp`.
-- [README.md](./README.md): Traditional Chinese documentation ordered from users to developers: introduction, quick start, features, usage guide (dashboard operations, preview shortcuts, export formats and examples, import pipeline), settings and permissions, FAQ, then a technical reference (specs, project tree, file responsibilities, Mermaid architecture diagrams, core algorithms, the SavedArticle data model), contributing rules, and a documentation index.
-- [CHANGELOG.md](./CHANGELOG.md): Version history in Traditional Chinese, following Keep a Changelog. The README's changelog section only links here.
-- [llms.txt](./llms.txt): Structured technical specifications for AI agents and LLM/RAG indexing pipelines.
-- [docs/](./docs/): GitHub Pages introduction site, not shipped with the extension. Its interactive cleaning demo (`docs/assets/js/cleaner-worker.js`) fetches `content.js` from the `main` branch inside a Web Worker and calls `cleanExtractedPostContent` and `isLikelyThreadsFallbackDescription` directly, so renaming or removing either function breaks the demo. The version shown on the page is read from the `main` branch's `manifest.json` the same way. Screenshots live in `docs/assets/img/`, each with a `-dark` variant swapped in by `syncThemedImages()` in `site.js`. `docs/assets/video/` holds the muted tag-filter demo loop (`tag-filter.mp4` and `tag-filter-dark.mp4`, with webp posters) for the 「標籤與作者排行」 tab: it autoplays only when visible and when reduced motion is not requested, shows only the poster under reduced motion or without JavaScript, and has a play/pause button.
 
-## Data Models & Schema
-Each post is one SavedArticle object stored under its own key in `chrome.storage.local`. The key is `post:` plus the post code from the permalink (for example `post:DezKX7tE_q9`); imported records without a recognizable link use `post:id:<id>`. The same post under threads.com and threads.net maps to the same key, so saving it again overwrites the record, except that the previous `embeddable`, `embeddableReason`, and `embeddableCheckedAt` are kept until the background re-check that follows the save, and the previous text and tags are kept when the original text cannot be read this time. On load, missing or duplicate `id` values are replaced by the storage key. Views load all `post:` keys and order them by `savedAt`, newest first.
+### Extension Root
+- [manifest.json](./manifest.json): permissions, host matches, content script registration, CSP, and `options_page` (the dashboard).
+- [icons/](./icons/): extension icons at 16, 32, 48, and 128 px.
+- [images/](./images/): `mascot-320.webp`, shown in empty states, the welcome card, and the preview while it loads. Same file as `docs/assets/img/mascot-320.webp`.
+- [sounds/](./sounds/): six sound effects and one background track, all Ogg Opus at 48 kHz.
 
-Versions up to 2.2.1 stored every post in one array under the `savedArticles` key. The first time the popup or dashboard opens, or the content script saves a post, `migrateLegacyArticles` splits that array into per-post records: it writes only keys that do not exist yet (newer records are never overwritten), keeps the earliest array entry (the newest save) when the same post appears twice, reads the keys back to confirm they were all written, and only then removes `savedArticles`. Older versions cannot read migrated data.
+### Background and Content Script
+- [background.js](./src/background/background.js): service worker. Answers the `read-original-text` and `save-media` messages by injecting `readPostFromPage` into the Threads tab, then downloads and stores media.
+- [mp4-merge.js](./src/background/mp4-merge.js): `mergeMp4Tracks(videoBuffer, audioBuffer)` joins separate fragmented-MP4 picture and sound files into one mp4 without re-encoding. It rebuilds `moov`, orders fragments by time, and renumbers track ids and sequence numbers.
+- [content.js](./src/content/content.js): content script on Threads pages. Adds the save button, handles the embed dialog, extracts on-screen text and tags, saves the record, and shows notifications. Inside frames it runs only `handleEmbedFrameResize()`.
+- [styles.css](./src/content/styles.css): styles for the injected save button and notifications. `ui.css` is not injected there, so this file holds its own colors.
+
+### Shared Modules
+- [article-store.js](./src/shared/article-store.js): storage layer used by every context. Storage keys, legacy migration, record reads and writes, `mergeArticleUpdates`, `applyStoredArticleChanges`, `buildThreadsEmbedCode`, `isThreadsPostLink`, `escapeHtml`, `getTagGroups`, the embeddable-check helpers, message names, and preference keys.
+- [media-store.js](./src/shared/media-store.js): IndexedDB layer for the service worker, popup, and dashboard. `getPostMedia`, `putMediaFile`, `deletePostMedia`, `deleteMediaByType`, `getMediaUsage`, `getMediaPostKeys`, `isPostStored`, `discardOrphanMedia`.
+- [article-list.js](./src/shared/article-list.js): list logic shared by the popup and dashboard. Search, `filterArticles`, `sortArticleList`, time formatting, `getArticleLabel`, `sanitizeUrl`, selection helpers, the six text exporters, and import parsing and validation.
+- [ui.js](./src/shared/ui.js): shared interface behaviour. `setupMenus`, `setupAmbientLight`, `showToast`, `showUndoToast`, `announce`, `showCopyFeedback`, card focus helpers, and `handleModalKeydown`.
+- [ui.css](./src/shared/ui.css): design tokens and shared components (`.btn`, `.field`, `.select`, `.search`, `.check`, `.switch`, `.menu`, `.modal-*`, `.choice-*`, `.toast*`, `.tag-chip`, `.badge`, `.empty-state`, `.copy-btn`), plus the reduced-motion and forced-colors rules.
+- [theme.js](./src/shared/theme.js): applies the theme before first paint and appends the Google Fonts stylesheet after the first frame.
+- [sound.js](./src/shared/sound.js): sound effects, background music, and their switches.
+
+### Popup and Dashboard
+- [popup.html](./src/popup/popup.html), [popup.css](./src/popup/popup.css), [popup.js](./src/popup/popup.js): toolbar popup, 480x600px. Search, filter and sort selects, a single-column list, and a 「更多」 menu with six text exports, 「匯入…」, and 「清除全部」.
+- [dashboard.html](./src/dashboard/dashboard.html), [dashboard.css](./src/dashboard/dashboard.css), [dashboard.js](./src/dashboard/dashboard.js): full-page dashboard (控制面板). Top bar with search and the 「設定」 menu, sidebar with a welcome card, view grid, tag and author clouds, and data buttons, a masonry card list with a batch bar, the preview drawer, and the update queue. The layout becomes a single column below 760px.
+- The dashboard 「設定」 menu holds the theme select, the sound effects and background music switches, and the space used by images and by videos, each with a delete button.
+
+### Website and Repository Files
+- [docs/](./docs/): the GitHub Pages site (`docs/index.html`, `docs/assets/`) and the Markdown reference documents. Neither ships with the extension.
+- The site's cleaning demo (`docs/assets/js/cleaner-worker.js`) loads `content.js` from the `main` branch in a Web Worker and calls `cleanExtractedPostContent` and `isLikelyThreadsFallbackDescription`. Renaming or removing either function breaks the demo. The site also reads the version from `manifest.json` on `main`.
+- [tests/](./tests/) and [.github/](./.github/): see Development and Documentation below.
+
+### Script Loading
+- All scripts are classic scripts. Files loaded together share one global scope, so their top-level names must not clash.
+- Content script order: `article-store.js`, `sound.js`, `content.js`, in every threads.com and threads.net frame (`all_frames: true`, `document_idle`).
+- Popup and dashboard order: `theme.js` in `<head>`, then `article-store.js`, `media-store.js`, `ui.js`, `sound.js`, `article-list.js`, and the page script.
+- Service worker: `importScripts` of `article-store.js`, `mp4-merge.js`, and `media-store.js`.
+
+### Messages
+| Message | From, to | Payload | Reply |
+| :--- | :--- | :--- | :--- |
+| `read-original-text` (`READ_ORIGINAL_TEXT_MESSAGE`) | content.js to background.js | `postLink` | `{ text }` (string or `null`) or `{ error }` |
+| `save-media` (`SAVE_MEDIA_MESSAGE`) | content.js or dashboard.js to background.js | `postLink`, optional `tabId` | `{ total, failed }` or `{ error }` |
+| `THREADS_EMBED_RESIZE` | content.js in the preview iframe to dashboard.js (`postMessage`) | `height` | none |
+| `THREADS_EMBED_ERROR` | content.js in the preview iframe to dashboard.js (`postMessage`) | `path` | none |
+
+- background.js ignores a message whose `postLink` fails `isThreadsPostLink`. Without `tabId` it works on the sender's tab.
+
+## Data Model
+The full schema with examples is in [docs/data-format.md](./docs/data-format.md).
+
+### Storage Locations
+| Location | Key | Content |
+| :--- | :--- | :--- |
+| `chrome.storage.local` | `post:<post code>`, e.g. `post:DezKX7tE_q9` | One `SavedArticle` |
+| `chrome.storage.local` | `post:id:<id>` | An imported `SavedArticle` whose link has no post code |
+| `chrome.storage.local` | `themePreference` (`THEME_PREFERENCE_KEY`) | `light` or `dark`; absent follows the system |
+| `chrome.storage.local` | `soundEffects` (`SOUND_EFFECTS_KEY`) | On unless `false` (default on) |
+| `chrome.storage.local` | `backgroundMusic` (`BACKGROUND_MUSIC_KEY`) | On only when `true` (default off) |
+| `chrome.storage.local` | `savedArticles` (`LEGACY_ARTICLES_KEY`) | Array used up to 2.2.1, removed by migration |
+| `localStorage` of extension pages | `threadsSaverTheme` (`THEME_CACHE_KEY`) | Theme copy that `theme.js` can read synchronously |
+| IndexedDB `threadkeep-media` | store `files`, key `[postKey, position]` | Image and video files |
+
+### Post Keys
+- `getArticleStorageKey` takes the post code from `/post/` or `/t/` links. The same post on threads.com and threads.net therefore has the same key.
+- Saving a post writes one key and deleting removes one key. Opening the popup or dashboard reads all records (`loadArticleRecords`) and orders them by `savedAt`, newest first.
+- Saving an already saved post replaces the record with a new `id` and `savedAt`. It keeps the three `embeddable*` fields until a later check is conclusive, and keeps the old text and tags when the original text cannot be read. `status`, the expiry fields, and `timestampUpdatedAt` are dropped.
 
 ### SavedArticle Interface
 ```typescript
@@ -68,234 +107,335 @@ interface SavedArticle {
 ```
 
 ### Field Notes
-- `id`: unique identifier. New saves use `embed_<timestamp>_<random>`; imports use `imported_<timestamp>_<random>`; only records whose link has no post code keep the id carried by the source file.
-- `postLink`: canonical Threads post URL; it derives the storage key and drives deduplication and updates.
-- `embedCode`: the official Threads `<blockquote>` embed code, carrying `data-theme="auto"` since 2.9.0.
-- `timestamp`: publication time (ISO 8601). When saving cannot find it, the save time is used instead.
-- `timestampTitle`: formatted publication time taken from the page (e.g., "May 29, 2026, 10:00 AM"); empty when not found.
-- `savedAt`: when the post was stored locally (ISO 8601).
-- `content`: the author's original text with its line breaks; when the page data cannot be read, the cleaned text shown on screen.
-- `author`: the username in `postLink` (without @, e.g., "username"), falling back to the post header's author link text, then to "未知作者".
-- `tags`: official hashtag links and inline #hashtags.
-- `status`: absent on posts just saved on Threads; written as `active` or `expired` by the first "更新貼文資料" run. Full-backup imports may store an empty string. Expiry checks use `status === 'expired'` or the presence of `expiredAt` / `expiredReason`.
-- `expiredAt`: when the post was marked expired (ISO 8601).
-- `expiredReason`: `redirected`, `post-not-found`, or `unknown` (`fallback-summary` appears only on records updated by 2.11.1 or earlier); may be an empty string after a full-backup import.
-- `expiredCheckedAt`: when the check that marked the post expired ran (ISO 8601). Clearing the expired status removes `expiredAt`, `expiredReason`, and `expiredCheckedAt`.
-- `timestampUpdatedAt`: when an update run last refreshed the post successfully (ISO 8601).
-- `embeddable`: whether Threads serves an embed card to a cookieless request: true when `/embed` answers 200 with a `.Embed` container, false when it answers an error page (200 with `.EmbedError`, or HTTP 500); absent until a check is conclusive, and later inconclusive checks keep the previous value.
-- `embeddableReason`: present only when `embeddable` is false and a cookieless request for the post page gets Threads' block page. The value `geo-blocked` is named after that page (`geoBlockPage`) and is not proof of a regional restriction: the same post can be visible from the same place once logged in. The post still exists, so `status` is not set to `expired`.
-- `embeddableCheckedAt`: when the last conclusive embeddable check ran (ISO 8601).
+All dates except `timestampTitle` are ISO 8601 strings.
 
-### Removed in 2.2.0
-- The `authorUrl` field was removed. Nothing read it (UI, search, filters, statistics, and the exports ignored it), and it can be derived from `author` or `postLink`. Newly saved and imported records no longer include it; records saved by older versions may still hold a stale value, which nothing reads.
+- `id`: `embed_<timestamp>_<random>` for saves, `imported_<timestamp>_<random>` for imports. Imported records whose link has no post code keep the id from the file.
+- `postLink`: Threads post URL. It decides the storage key, deduplication, and what an update opens.
+- `embedCode`: the official Threads `<blockquote>` with `data-theme="auto"` and the Threads script tag. Empty when an imported record had none.
+- `timestamp`: publication time, or the save time when the page shows none.
+- `timestampTitle`: the page's formatted publication time, e.g. "May 29, 2026, 10:00 AM"; empty when not found.
+- `savedAt`: when the post was saved.
+- `content`: the author's original text with line breaks, or the cleaned on-screen text when the page data could not be read.
+- `author`: username from `postLink` without `@`, then the author link in the post, then 「未知作者」.
+- `tags`: tag names without `#`.
+- `status`: absent after a save. An update run writes `active` or `expired`. Imports of a full backup may store `''`.
+- `expiredAt`, `expiredReason`, `expiredCheckedAt`: written when an update marks the post expired and removed when it is found again. `fallback-summary` appears only on records updated by 2.11.1 or earlier.
+- `timestampUpdatedAt`: last successful update.
+- `embeddable`: whether Threads serves an embed card to a visitor who is not logged in. Absent until a check is conclusive.
+- `embeddableReason`: only with `embeddable: false`. `geo-blocked` is named after Threads' block page and does not prove a regional restriction; the post is usually visible after logging in, so it is not marked expired.
+- `embeddableCheckedAt`: last conclusive check.
+- Code that needs to know whether a post is expired calls `isExpiredArticle` (`status === 'expired'`, or a non-empty `expiredAt` or `expiredReason`).
 
-### Removed in 2.1.0 (Breaking Change)
-- The `codeBlocks: CodeBlock[]` and `codeCount: number` fields, the `CodeBlock` interface, and all related UI (code cards, code search, code copy buttons, and the code import field) were removed.
-- The extraction logic had been unreachable since the embed-dialog capture flow replaced the legacy save flow, so newly saved records always contained an empty array.
-- Importing an older backup no longer preserves these fields, and code text is no longer part of the search index. Since 2.2.1, search matches `content`, `author`, `tags`, and the path part of `postLink` (without the domain), which is also what both search inputs advertise; `embedCode` was searched before that, but its fixed official boilerplate made terms such as "threads" match every post.
-- Follow-up cleanup: `refreshEmbedCode` and its private `buildThreadsEmbedCode` copy were deleted from popup.js because their button had already been removed from the markup, and the `lastUpdated` field they wrote was dropped from the schema. Exports and imports never carried it; only records saved by older versions may still hold a stale value, which nothing reads.
+### Media Records
+- Fields: `postKey`, `position`, `slot`, `type` (`image` or `video`), `blob`, `size`, `width` and `height` (images only), `savedAt`.
+- `slot` is the index of the file among all media of the post, from 0. It is missing on files saved by 2.11.1 or earlier and when the page does not show the position.
+- Indexes: `postKey` and `typeSize` (`[type, size]`).
 
-## Key Concepts & Algorithms
+### Migration and Repair
+- `migrateLegacyArticles` runs when the popup or dashboard opens and before a save. It splits `savedArticles` into per-post records, never overwrites an existing key, keeps the first array entry of a duplicated post, reads the keys back, and only then removes the array. Versions up to 2.2.1 cannot read migrated data.
+- `rebuildStoredEmbedCodes` runs in `loadArticleRecords`. It rebuilds every non-empty `embedCode` from `postLink`, turns `&amp;` in stored links back into `&`, and replaces a missing or duplicate `id` with the storage key. Only changed records are written; if that write fails, the page still loads and the next open retries.
 
-### 0. Data Flow
+### Removed Fields
+Nothing reads these fields. Records from old versions may still contain them, and imports drop them.
+
+- `authorUrl` (removed in 2.2.0): derive it from `postLink`.
+- `codeBlocks`, `codeCount`, `lastUpdated` (removed in 2.1.0, breaking).
+
+## Key Behaviours
+
+### Data Flow
 ```mermaid
 flowchart LR
-    A["Threads page: Threadkeep button, or 分享 → 內嵌程式碼 dialog"] -->|"content.js: buildThreadsEmbedCode, original text"| B[("chrome.storage.local<br/>post:CODE per post")]
-    A -->|"save-media message"| M["background.js: download images and best-quality video"]
-    M --> N[("IndexedDB threadkeep-media")]
-    N -->|"媒體 tab, usage, download"| C
-    B -->|"loadArticleRecords + rebuildStoredEmbedCodes"| C["popup.js / dashboard.js"]
-    C -->|"更新貼文資料: reusable worker tab"| D["Threads post page + /embed check"]
+    A["Threads page: save button or embed dialog"] -->|"content.js: saveArticle"| B[("chrome.storage.local<br/>post:CODE per post")]
+    A -->|"read-original-text, save-media"| M["background.js"]
+    M -->|"original text"| A
+    M -->|"images and best-quality videos"| N[("IndexedDB threadkeep-media")]
+    B -->|"loadArticleRecords"| C["popup.js / dashboard.js"]
+    N -->|"media tab, usage, folder export"| C
+    C -->|"dashboard update queue"| D["Threads post page in a worker tab"]
     D -->|"mergeArticleUpdates every 20 posts"| B
-    C -->|"export"| E["threads-*-YYYY-MM-DD.js"]
-    E -->|"import via toArticleRecords"| B
+    C -->|"export"| E["js, json, md, csv, or a folder with media"]
+    E -->|"js or json: validateImportedArticles"| B
 ```
 
-### 1. Original Text and Top-Level Text Container Extraction
-- Every save and every update first calls `readOriginalText(postLink)`, which asks the service worker for the caption in the page's own data. A string is used as is (an empty string means the post has no text and clears wrongly saved text and tags). On `null`, a post that already has saved text keeps that text and its tags; only a post without saved text uses the on-screen extraction below.
-- Targets primary content nodes: `span[class*="xo1l8bm"][dir="auto"]`, `span[class*="xi7mnp6"][dir="auto"]`, and `div[class*="x1iorvi4"][dir="auto"]`.
-- Ignores `time` tags, any block that sits entirely inside a link (permalinks, author header, topic chips, the domain and title of link preview cards) unless the link points to the post itself, the whole card of a quoted post, and Meta AI promotional text.
-- Drops containers that hold real media (`video`, `picture`, `canvas`, or an `img` without `aria-hidden="true"`); inline GIF stickers and emoji images inside the post text are marked `aria-hidden="true"` and do not cause the text to be discarded.
-- On single post pages, the `threads_post_page_0` pagelet is only used as the search root when it contains text; Threads now renders it as an empty placeholder and puts the target post in a later pagelet, so the post is located through its permalink instead.
-- Keeps only the outermost containers and reads a detached clone of each, so the author's `\n` line breaks survive. Links shown shortened with `…` are stored as their full URL. Reading stops at the reply box (`回覆` + handle + ellipsis).
+### Saving With the Button
+- `addSaveButtons` appends a button to the action row of every post (`[data-pressable-container]`), beside Threads' own bookmark, which it never touches.
+- `findActionRow` takes the first row with at least 3 icon buttons (`ACTION_ROW_MIN_BUTTONS`), so it does not depend on class names or interface language. Do not raise the limit: disappearing posts have fewer buttons.
+- `savePost` reads the permalink from the link around the first `time[datetime]` and never opens the embed dialog. A post that quotes another post is saved as the outer post; a quoted card with its own action row gets its own button.
+- Saved posts show a check mark. `trackSavedState` keeps it in sync through `chrome.storage.onChanged`.
+- Page changes are checked at most once per animation frame (`schedulePageCheck`).
+- `saveArticle` writes the record and shows the notification first, then runs `recordEmbeddable` and `savePostMedia` in the background.
 
-### 2. Embed Dialog Weighted Scoring Algorithm
-- Scans all readonly input fields within the embed modal and scores candidates:
-  - Base string length score
-  - Contains `data-text-post-permalink`: +1000 points
-  - Contains `<blockquote`: +500 points
-  - Contains `threads.com`: +100 points
-- Selects the highest-scoring candidate to ensure 100% complete blockquote retrieval.
+### Saving Through the Embed Dialog
+- Any open Threads dialog that contains an embed code (「分享」, then 「內嵌程式碼」) is saved automatically by `processOpenEmbedDialogs`.
+- `extractEmbedCodeFromDialog` scores each readonly input: its length, +1000 for `data-text-post-permalink`, +500 for `<blockquote`, +100 for `threads.com`. Only the post link is taken from the winner.
+- After a click on the menu item, `handleEmbedTriggerClick` waits up to 8 seconds (`EMBED_DIALOG_TIMEOUT_MS`), checking every 250 ms (`EMBED_DIALOG_POLL_MS`), before it reports a missing or empty dialog.
+- If Threads shows its own error text during that wait (`THREADS_ERROR_PATTERNS`), it stops at once and reports that Threads failed. The post is not saved.
 
-### 3. Tag Extraction & Normalization
-- `extractTags` merges two sources: official hashtag anchors (`a[href*="serp_type=tags"]`, `a[href*="tag_id="]`, reading the `q` query parameter first and falling back to link text), and inline hashtags: a `#` or full-width `＃` followed by letters, combining marks, digits or underscores in any script with at least one letter (`/(?<![\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{N}\p{M}_&\/])[#＃](?![\uFE0F\u20E3])([\p{L}\p{M}\p{N}_]*\p{L}[\p{L}\p{M}\p{N}_]*)/gu`), scanned after removing `http(s)://` and `www.` URLs (a URL ends at the first full-width punctuation mark). Hashtag anchors inside a quoted post are skipped. A `#` directly after a Latin, Greek or Cyrillic letter, a digit, `_`, `&` or `/` does not start a tag, so URL fragments, `C#12` and `&#39;` are skipped, as are all-digit tags such as `#2024` and the keycap emoji; a `#` right after a CJK character (for example 去吃#台南美食) still counts. Words without a `#` never become tags.
-- Removed in 2.7.0: the 12-entry technology keyword map (JavaScript, Python, Java, C++, C#, HTML, CSS, SQL, TypeScript, React, Vue, Angular) that added tags from plain words in the content. Its patterns were unreliable (`\bC#\b` only matched forms like "C#12"; C++ had no word boundary and matched inside "ABC++"). Posts saved earlier keep those tags until "更新貼文資料" re-extracts them.
-- All tags are normalized with `String.prototype.normalize('NFC')` and deduplicated case-insensitively, keeping the first spelling (so an official `JavaScript` hashtag link and an inline `#javascript` do not both appear).
-- The injected `extractPostInfoFromPage` used by the background update queue keeps no copy of the extraction logic: it calls `findPostElementFromPostLink`, `readOriginalText`, `extractPostContent`, and `extractTags` from the `content.js` instance already running on the Threads page (same isolated world), waiting until that content script is available. Updated content and tags therefore match what saving produces. It still handles not-found detection, reads the datetime from the `time[datetime]` inside the requested post, and falls back to the page's `og:description` when the original text cannot be read and `extractPostContent` returns an empty string (the worker tab always does a full page load, so the summary belongs to the requested post; a platform placeholder or a summary made only of `▓` characters, which Threads uses for photo-only posts, counts as no text). Threads replaces the `@` of each mention with the private-use character U+F000 in the summary, so it is turned back into `@`. The summary holds only the main text, not a text attachment, so the fallback cannot recover attachment text. The content script does not use this fallback when saving, because after in-app navigation the summary may still describe the previous page.
+### Reading the Original Text
+- Saves and updates call `readOriginalText(postLink)` first. background.js runs `readPostFromPage` in the page's `MAIN` world, because the page's data is visible only there. The injected function cannot use variables from outside itself.
+- It looks up the post code in the page's Relay store and, until that is ready, in the server JSON (`script[type="application/json"]`), for at most 3 seconds (`CLICK_WAIT_LIMIT_MS`). This limit also applies during updates, because content.js sends the message without a `tabId`.
+- A string is stored as is. An empty string means the post has no text and clears wrongly saved text and tags.
+- `▓` and `□` marks that stand for inline stickers are removed from the text.
+- `null` means unknown. A post that already has text keeps its text and tags; only a post without text uses the on-screen text.
 
-### 4. 44-Rule Noise & Timestamp Filtering Pipeline
-- These rules only apply to text read from the screen, not to the original text from the page data.
-- `cleanExtractedPostContent` normalizes whitespace, collapses redundant blank lines, and removes lines that match one of the 8 `THREADS_LINE_PATTERNS` as a whole (view counts, translation and "view original" labels, follower and thread counts, the "latest conversation" and @meta.ai hints).
-- `isLikelyThreadsFallbackDescription` compares a whole text block with all 44 regular expressions, covering relative timestamps (e.g., "2d", "1h", "just now", "yesterday"), follower metrics, thread counts, view counts, post header labels ("Pinned", "Author", lone "·" separators), and navigation items across Traditional Chinese and English UI locales. A matching block is dropped, except when it is one of the author's own paragraphs, so a line such as "1/3" or "昨天" that the author wrote is kept.
+### Extracting On-Screen Text
+- `extractPostContent` is the fallback for a `null` original text.
+- It selects `span[class*="xo1l8bm"][dir="auto"]`, `span[class*="xi7mnp6"][dir="auto"]`, and `div[class*="x1iorvi4"][dir="auto"]`, or any `div[dir="auto"]` when none match, and keeps only the outermost ones.
+- It skips `time` elements, buttons, quoted posts, Meta AI hints, blocks inside links that do not point to the post itself, and blocks that contain `video`, `picture`, `canvas`, or an `img` without `aria-hidden="true"`.
+- Reading stops at the reply box (「回覆」 plus a handle and an ellipsis). Links shown shortened with `…` are stored as their full URL.
+- On a single-post page, `threads_post_page_0` is the search root only when it has text. Otherwise `findPostElementFromPostLink` finds the post by its permalink.
 
-### 5. Live Preview Protocol & Dynamic Height Adaptation
-- The preview is a drawer (`#inspector`, `role="dialog"`, `aria-modal="true"`) that slides in from the right over a scrim at every viewport width; it is opened by the author button in a card header or a click on empty card space (ignored while text is selected), and `activateModal` traps focus in it with initial focus on the close button.
-- Three tabs: Official Embed preview, 「媒體」 (saved images and videos with dimensions, file size, and a download link each; blobs are read from IndexedDB only when this tab is shown and their object URLs are revoked on leaving), and Raw Source/Metadata inspection (the raw tab also shows the full post text).
-- The drawer is at most 560px wide (`min(560px, 100vw)`) and the embed iframe scales with it up to 560px. The 658px fixed width and the multi-device width switcher are gone.
-- Height adaptation: because the official `/embed` page only posts an untyped numeric string to its parent (indistinguishable from other messages), `content.js` is injected into the preview iframe (`all_frames: true`) and measures the `.Embed` container with a ResizeObserver on that container and on the body's first child (a childList-only MutationObserver re-attaches it when the container is replaced). Measurements are coalesced to at most one per animation frame, and `{ type: 'THREADS_EMBED_RESIZE', height }` is posted to the parent window only when the height changes. When Threads will not embed a post (deleted, private, or limited to logged-in viewers, for example as sensitive content), `/embed` answers a Meta error page (currently HTTP 200 with `.EmbedError`, formerly HTTP 500) that still fires the iframe `load` event (the preview loads from `www.threads.com`, where the Threads session lives, so posts limited to logged-in viewers do render in the preview when the browser is logged in to Threads, while on a third-party site only visitors who are logged in to Threads and allow third-party cookies can see them); on an `/embed` page with no `.Embed` container `content.js` posts `{ type: 'THREADS_EMBED_ERROR', path }` instead, and the dashboard (after checking that `event.source` is the preview iframe and that the path belongs to the post being previewed) shows its own error state, hides the error page, and keeps the later `load` event from flipping the state back to ready. `content.js` matches every threads.com frame, including Threads embeds on other websites, but it only posts when its direct parent is one of this extension's pages (the host of `location.ancestorOrigins[0]` must equal `chrome.runtime.id`), and it targets that origin instead of `'*'`, so other sites never receive `THREADS_EMBED_RESIZE` or `THREADS_EMBED_ERROR`. The `Permissions-Policy` console warnings about `attribution-reporting` and `shared-storage` come from Meta's response headers and are unrelated to embed failures.
-- The dashboard ignores any message whose `event.source` is not the current preview iframe or whose `event.origin` is not `threads.net` / `threads.com`, and takes the height from `THREADS_EMBED_RESIZE.height`, then `details.height` (the official `MEASURE` shape; a string `details` is JSON-parsed), then a bare `height` or `scrollHeight`, applying only values between 100px and 5000px.
-- Explicit load states: a floating mascot loader, a 10-second timeout state, and a load-failure state, the latter two offering a retry button. Posts without a usable link show a non-retryable message pointing to the Raw Source tab.
-- Keyboard navigation: ESC, the scrim, or the close button close the drawer and return focus to the previewed card's author button; Left Arrow / Right Arrow (ignored on tab buttons) move to the previous/next post, scroll the matching card into view behind the scrim, and mark it with a 2px champagne outline (`.is-current`).
+### Text Cleaning: 44 Rules
+- The rules apply only to on-screen text, never to the original text.
+- `cleanExtractedPostContent` collapses blank lines and removes lines that match one of the 8 `THREADS_LINE_PATTERNS` (view counts, translation labels, follower counts, conversation and @meta.ai hints).
+- `isLikelyThreadsFallbackDescription` compares a whole block with all 44 patterns: those 8 plus relative times, dates, page counters such as "1/3", header labels, and navigation items in Traditional Chinese and English. A matching block is dropped unless it is one of the author's own paragraphs.
 
-### 6. Background Sequential Update Queue
-- Queue scope: the checked posts within the current filtered list when any are checked (checked posts later filtered out are skipped), otherwise the filtered and sorted list. The sidebar 資料 「更新資料」 button and the batch bar's 「更新資料」 both call `updateAllTimestamps` and behave the same. Progress appears under the sidebar buttons and as 「更新中 X/Y」 in the top bar; the pause button toggles 「暫停」/「繼續」 (the progress bar turns amber while paused) and 「停止」 cancels.
-- Executes updates sequentially inside a single reusable hidden tab (`chrome.tabs.update`) to eliminate rate limiting or high CPU usage. The tab is closed on extraction failure and in the `finally` block once the queue ends.
-- Safety cap: `fetchPostInfoWithReusableTab` waits at most 60 seconds (`POST_FETCH_TIMEOUT_MS`) for navigation plus extraction. A timeout returns `null`, which counts as a failure and closes the worker tab; it never marks the post as expired.
-- Embeddable check: after reading each post (not after a timeout or failure), the queue runs `checkEmbeddable` (from `article-store.js`) inside the threads.com worker tab via `chrome.scripting.executeScript`, as a same-origin `fetch` of the post's `/embed` with `credentials: 'omit'`. A 200 response containing `class="Embed"` sets `embeddable: true`; a response containing `class="EmbedError"` or HTTP 500 sets `false` and triggers one more cookieless request for the post page, whose `barcelona.geoBlockPage` marker sets `embeddableReason: 'geo-blocked'` (the dashboard card then shows "未登入看不到"); anything else (timeout, rate limit, other responses) leaves the previous value alone; conclusive results also set `embeddableCheckedAt`. The check must run in a threads.com tab: a cross-site fetch from an extension page only receives Threads' generic app shell. `content.js` runs the same check once in the background after saving a post. When the worker tab itself shows the block page because the browser is not logged in to Threads, the extractor returns `login-needed`: stored content is kept, expiry marks are cleared, and the summary toast asks the user to log in. The three `embeddable*` fields are in `ARTICLE_UPDATE_FIELDS`, the featured and full exports include them when present (`pickEmbeddableFields`), and imports keep them. The injected extractor runs its check from a `MutationObserver`, at most once per 80ms (`POST_INFO_CHECK_INTERVAL_MS`), so it reacts as soon as the page renders and is not slowed by background-tab timer throttling.
-- A successful result goes through `applyActivePostInfo`: it clears the expired status and writes `timestamp`, `timestampTitle`, `content`, and `tags`, except that text read from the screen or from `og:description` never replaces content the post already has (and the saved tags are kept with it); only the original text from the page data does, including an empty text.
-- Supports pause, resume, and cancellation signals. Results are persisted every 20 posts (`UPDATE_PERSIST_BATCH_SIZE`), when pausing, and when the queue ends. Before each write, the pending results are applied again to the copies currently in the list, so a post saved again (new `id`) or deleted during the run is skipped. Each write (`mergeArticleUpdates`) reads only the keys of the pending posts, copies `ARTICLE_UPDATE_FIELDS` (`timestamp`, `timestampTitle`, `content`, `tags`, expired status fields, `timestampUpdatedAt`, `embeddable`, `embeddableReason`, `embeddableCheckedAt`) from the in-memory records onto the stored records, deleting any of these fields the in-memory record lacks, and skips keys that no longer exist, so posts deleted during the queue are not resurrected and posts saved on Threads meanwhile are untouched. Closing the page mid-run closes the worker tab (`pagehide`) and loses at most the last 19 unsaved updates.
-- During the run only the updated card and the view counts are re-rendered; filters, clouds, and the full list refresh once the queue ends. A completed, uncancelled run without write errors plays the `complete` sound.
-- Media backfill: after a successful update the dashboard sends `save-media` with the worker tab id; as with every save, only missing files are downloaded. Posts with missing files are counted in the completion toast.
-- Automatically marks posts as expired on redirect or post-not-found (404/deleted), and restores them to active once accessible again.
+### Tag Extraction
+- `extractTags` merges official hashtag links (`a[href*="serp_type=tags"]`, `a[href*="tag_id="]`; the `q` parameter first, then the link text) with inline hashtags in the text. Links inside a quoted post are skipped.
+- An inline tag is `#` or `＃` followed by letters, marks, digits, or underscores of any script, with at least one letter. URLs are removed before scanning.
+- A `#` right after a Latin, Greek, or Cyrillic letter, a digit, `_`, `&`, or `/` does not start a tag, so `C#12` and `&#39;` are ignored. A `#` right after a Chinese character does.
+- Tags are normalized to NFC and deduplicated without regard to case; the first spelling wins.
+- Plain words never become tags. The keyword map that did this was removed in 2.7.0.
 
-### 7. 6 Filter Dimensions & 6 Sorting Rules
-- Filter Categories:
-  - `all`: All stored posts
-  - `author`: Filter by specific author handle
-  - `tag`: Filter by specific hashtag/topic
-  - `noContent`: Posts without a text body (image-only or empty descriptions)
-  - `noTimestamp`: Posts lacking a timestamp or requiring synchronization
-  - `expired`: Deleted, privatized, or redirected posts (redirects within Threads only; without the `tabs` permission the worker tab URL is unreadable after a redirect to another domain, so that post counts as a failed update instead of expired)
-- Dashboard: `all`, `expired`, `noContent`, and `noTimestamp` are a 2x2 view grid at the top of the sidebar, each button showing its count (the expired count turns red when non-zero); `author` and `tag` come from the sidebar clouds and the tag chips on cards (`toggleFilter` clears the filter when the active item is clicked again). The list header title shows the current filter (`data-title` of the view button, `#tag`, or the author) and the result count.
-- Popup: a filter select plus a second value select for `author` and `tag`.
-- Sorting Rules (dashboard label / popup label):
-  - `savedAt-desc` / `savedAt-asc`: 儲存時間（新到舊／舊到新） / 最新儲存、最早儲存
-  - `timestamp-desc` / `timestamp-asc`: 發文時間（新到舊／舊到新） / 最新發文、最早發文
-  - `author-asc` / `author-desc`: 作者（A-Z／Z-A） / 作者 A–Z、作者 Z–A
-- Dashboard cards show the saved time when sorting by `savedAt`, otherwise the post time, with the full date in `title`.
-- The legacy "code count" sorting option was removed in 2.1.0.
+### Embed Code
+- `buildThreadsEmbedCode(postLink)` is the only place that builds embed markup. It always writes `data-theme="auto"`, escapes the link and post id with `escapeHtml`, and returns `''` when `isThreadsPostLink` rejects the link.
+- `isThreadsPostLink` accepts only `https://` URLs on `threads.com`, `www.threads.com`, `threads.net`, and `www.threads.net` without whitespace.
+- Markup from the embed dialog or an imported file is never stored.
 
-### 8. Accessibility & Recoverable Operations
-- Native `confirm()`, `alert()`, and `prompt()` are never used. Every dialog is an in-page modal with `role="dialog"`, `aria-modal="true"`, a labelled title (the confirm and import-mode dialogs also have `aria-describedby`), initial focus, Tab focus trapping, ESC dismissal, and focus restoration to the triggering control. This matters most in the MV3 popup, where a native dialog is dismissed together with the popup on blur and returns its default value.
-- Destructive actions are recoverable: single delete, batch delete, and clear-all show an undo toast (8 seconds by default, `UNDO_TOAST_DURATION_MS`). The countdown pauses while the pointer is over the toast or keyboard focus is on its undo button. Only one undo toast exists at a time, so an older snapshot can never roll back newer changes. Because the popup closes as soon as it loses focus, the popup's single delete and clear-all only remove posts from the screen (`removeAfterUndoWindow`) and call `removeArticleRecords` from `onExpire`, when the undo toast times out or is replaced; closing the popup before that deletes nothing.
-- Overwrite imports require a second confirmation modal; dismissing it or pressing ESC always cancels.
-- The dashboard batch bar (更新資料, 複製內嵌碼, 刪除, 取消選取) replaces the list header only while posts are selected; select-all is disabled when there are no results. Disabled controls use the `disabled` attribute rather than `pointer-events: none`, so keyboard activation is blocked as well. 「取消選取」 moves focus to select-all in both views.
-- Toast containers and injected Threads notifications are live regions. Popup and dashboard toasts stay `role="status"` / `aria-live="polite"` even for errors (errors only add the `toast-error` class); only injected Threads notifications escalate to `role="alert"` / `assertive` for errors. Regular messages stay at least 4 seconds and errors at least 6 seconds; longer messages get about 120ms per character (`TOAST_DURATION_MS`, `TOAST_ERROR_DURATION_MS`, `TOAST_MS_PER_CHAR`, and the `NOTIFICATION_*` equivalents in content.js). Hovering a toast pauses its countdown. Toast and notification text streams in per character (each grapheme animates from `blur(6px)` and transparent to clear over 90ms with `cubic-bezier(.215,.61,.355,1)`, staggered 30ms); the full sentence sits in a visually hidden span and the animated copy is `aria-hidden`, and reduced motion shows it at once. Copying an embed code shows an in-place "已複製" state on the button (`data-feedback="copied"`, `COPY_FEEDBACK_MS` = 2500) that fades back, and announces the result through `#liveStatus` instead of a toast.
-- View grid buttons, tag cloud chips, and author cloud items are `button` elements with `aria-pressed` reflecting the active filter; the 「全部 N 個…」 toggle uses `aria-expanded`. Each cloud is a `role="group"` labelled by its heading, and re-rendering a cloud refocuses the item that had focus (matched by `data-filter-key`). Cloud items get `data-weight` strong (>= 60% of the top count), medium (>= 30%), or light, which only changes font weight. Popover menus (popup 「更多」, dashboard 「設定」 and 「匯出」) live inside the header or sidebar landmarks and are opened with `popovertarget`.
-- Card lists are `role="list"` (set only while cards exist) labelled by `#articleListHeading` (the visible current-filter title in the dashboard, a visually hidden 「貼文列表」 in the popup); each card is a `listitem` whose author is an `h3` (in the dashboard the `h3` holds the preview button). The card checkbox and action buttons have `aria-label`s that include the author and post time (`getArticleLabel`, e.g. "刪除：user174 於 18 小時前發布的貼文"). Relative times ("18 小時前") carry the full date and time in a visually hidden span and in `title`. The "show more" button lives in `#loadMoreContainer` below the list, not inside it.
-- A visually hidden `#liveStatus` region (`role="status"`, `aria-atomic="true"`) announces result counts after user-triggered search and filter changes (`applyFilters({ announceResults: true })`) and the selection count after checkbox, select-all, or clear-selection changes.
-- Re-rendering keeps keyboard focus: `renderArticles` and `refreshRenderedCard` record the focused card and control (`captureCardFocus`) and restore it (`restoreCardFocus`). If the card is gone, focus moves to the card now at the same position, or to the list heading when the list is empty. Undo moves focus to the restored post when focus was on the undo button.
-- Controls that can appear inside dialogs or the drawer (`.btn`, `.choice-option`, `.preview-tab`, `.modal-close-btn`) transition only appearance properties, never `all`. The overlay toggles `visibility`, and a descendant that also transitions `visibility` stays hidden for the first frame, which makes the dialog's initial `focus()` call fail.
-- Preview tab panels and the raw embed-code block are focusable (`tabindex="0"`) so the scrollable preview can be scrolled from the keyboard; the metadata table uses row headers.
-- Search inputs use a 180ms debounce (`SEARCH_DEBOUNCE_MS`); clouds display the top 15 entries (`CLOUD_VISIBLE_LIMIT`, plus the active entry if it ranks lower) with a 「全部 N 個…」 / 「收合」 toggle (`expandedNavGroups`). Tags are grouped case-insensitively by `getTagGroups` (article-store.js): each post counts once per group, and the group is labeled with its most common spelling; the tag cloud, the tag filter options, and the unique-tag statistic all use these groups, and filter selection matches case-insensitively.
-- Console output is kept short: saving logs one `console.info` line (`已儲存` / `已更新` plus the storage key); warnings and errors are logged only for real failures.
-- Lists render in batches: 60 cards at a time in the dashboard and 30 in the popup (`RENDER_BATCH_SIZE`). A "show more" button below the list loads the next batch when clicked or when an IntersectionObserver sees it near the viewport; clicking it moves focus to the first new card. Card actions are handled by delegated listeners on the list container, and select-all and clear-selection update rendered cards in place. Dashboard masonry: `#articlesContainer` is a CSS grid with `grid-auto-rows: 4px` and `repeat(auto-fill, minmax(min(280px, 100%), 1fr))` columns; a `ResizeObserver` (`masonryObserver`) sets each card's `grid-row-end: span N` from its border-box height plus the column gap, so DOM and Tab order stay in sort order. Cards are not `content-visibility: auto` (their heights must be real). On a non-`keepRendered` render the container gets `is-entering` and cards fade in with a 32ms stagger (`--i`, capped at 12); the popup animates only its first render.
-- Search matches `content`, `author`, `tags`, and the path part of `postLink` (`/@author/post/CODE`, without the domain), so a handle or post code finds the post. Each post's lowercased search text is cached in a WeakMap and invalidated when the update queue changes that post. Sorting precomputes one key per post and compares author names with a shared `Intl.Collator('zh-TW')`.
-- Both the popup and the dashboard listen to `chrome.storage.onChanged`. Events carry only the changed `post:` keys; `applyStoredArticleChanges` removes deleted records, adds or replaces changed ones, and ignores changes whose value already matches the in-memory record (such as echoes of the page's own writes).
-- Saving on Threads writes a single key (about 3 KB) instead of rewriting the whole collection; deleting removes the matching keys. Opening the popup or dashboard still reads every post.
-- Text contrast is at least 4.5:1 in light and dark, undersized button hit targets are enlarged to at least 24x24px (checkboxes are an exception: every `.check` is 16x16px; the popup select-all label is 32px tall), font sizes are 12/14/16/20px only, and every stylesheet honors `prefers-reduced-motion: reduce`.
-- Theme: the 「外觀」 select in the dashboard's 「設定」 popover offers system, light, or dark. The choice is stored as `themePreference` in `chrome.storage.local` (absent means follow the system) and mirrored to `localStorage` so `theme.js`, loaded in each page's `<head>`, can set `data-theme` on `<html>` before first paint. The popup and the content script's Threads notifications (via a `data-theme` attribute on the notification) follow the same setting and react to `chrome.storage.onChanged`. Colors are defined once on `:root` in ui.css with `light-dark()`; `:root` declares `color-scheme: light dark`, and `data-theme="light"` / `"dark"` force `color-scheme`. Palette (light / dark): paper #f6f3ec / #12110f, sheet #fffdf8 / #1a1916, raised #ffffff / #22201c, ink #1a1814 / #f2ede3 (primary buttons, checkboxes, switches, pressed view and author items), accent champagne #83632a / #d9bc7a (selected and current cards, focus outline, tab underline, progress bar, highlighted numbers), tag chips #f1e9d6 on #6b5020 / #2b261c on #e3c98f, danger #b42318 / #f97066; all text pairs are at least 4.5:1. Focus is a 2px solid `--focus` outline offset 2px on buttons and links and 0 on fields (at least 5:1 against the background). Lines are 0.5px hairlines; radii are 6px for controls and 10px for cards and floating layers. Fonts: Geist and Noto Sans TC for UI text, Geist Mono for code, Playfair Display and Noto Serif TC (`--font-display`, lining numerals) for the brand, list title, drawer title, greeting, and view counts. Font weights drop by 40 in dark mode (`--fw-regular` 400 → 360 and so on). Motion keeps the two `linear()` springs (`--spring-pop` for checkbox ticks and copy checks, `--spring-snap` for dialogs and the drawer); the dashboard card body still collapses with a five-line peek row plus a `0fr` → `1fr` grid row. A `@media (forced-colors: active)` block restores native checkboxes and switches, outlines selected/current cards and pressed view or cloud items with `Highlight`, colors the active preview tab and the progress bar with `Highlight`, borders menus, dialogs, and toasts with `CanvasText`, and uses `GrayText` for disabled buttons.
+### Images and Videos
+- content.js requests `save-media` after every save; the dashboard requests it after each successful update.
+- `readPostFromPage` waits for the page data and then for the media elements, each for at most 3 seconds after a click or 15 seconds during an update (`UPDATE_WAIT_LIMIT_MS`, used when `tabId` is given). It stops early once the expected number of files is on the page or already stored.
+- Images: the largest `srcset` candidate. Videos: the largest picture track plus the audio track of the DASH manifest, joined by `mergeMp4Tracks`, or `hdSrc` when the page has no manifest.
+- A single-video post whose video is not drawn (a podcast clip shown as a transcript) uses `video_dash_manifest` from the page data.
+- Skipped: media inside quoted cards, thumbnails of external links, and audio-only music.
+- If the best video cannot be downloaded, the mp4 from the official `/embed` page is used. It is discarded when it might duplicate a stored video.
+- `fetchMediaBlob` accepts only `https` URLs on the two media hosts, checks the MIME type, and times out after 120 seconds (`MEDIA_FETCH_TIMEOUT_MS`).
+- `findMissingMedia` compares `slot`, or the number of files per type when a file has no slot. Saving again never replaces or deletes a stored file; a downloaded copy with the same size only adds the missing `slot`.
+- Downloads for one post run one after another (`activeDownloads`), and nothing is written once the post is deleted.
+- Files without a post are removed by `discardOrphanMedia`: when the undo period of a delete ends, after an overwrite import, and at browser startup.
 
-### 9. Sound Effects & Background Music
-- Sound effects (a synthesized touch layer plus marimba and pizzicato notes, C major, `sounds/*.ogg`): `save` (slide in and close, marimba E-G-C, 0.46s) when a post is saved or updated on Threads; `copy` (two light taps, marimba C on the second, 0.17s) after copying embed code from a card, the batch bar, or the drawer; `delete` (swipe away and drop, pizzicato G→C, 0.32s) after a confirmed delete, batch delete, or clear-all; `undo` (reversed swell and click, pizzicato C→G, 0.34s) after a successful undo; `complete` (marimba C-E-G arpeggio into a C major chord with a confirmation tick, 0.78s) after a successful import, export, or completed update run; `error` (two muffled presses with low cello pizzicato falling a semitone, 0.34s) whenever an error toast or a failed-save notification appears. Cancelled actions play nothing.
-- Defaults: sound effects on (`soundEffects` absent), background music off (`backgroundMusic` absent). Both switches live in the dashboard's 「設定」 popover; the popup and the content script read the same setting. Turning effects on plays `save` as a preview.
-- Background music: `sounds/background-music.ogg`, 120 seconds, A minor / C major, 96 BPM, 48 bars with light swing (marimba theme over a chromatically falling bass, pizzicato answers, C major section, quiet breakdown for pizzicato and vibraphone, theme reprise closing on E7 that resolves into bar 1). The render's tail is folded back onto the start so the loop point is musically seamless; it plays through a looping `<audio>` element, which leaves a gap of about 12 ms at the seam (measured in Edge), where the music is at its quietest. Dashboard only; never in the popup or on Threads pages.
-- Content script access: only `sounds/save.ogg` and `sounds/error.ogg` are web-accessible, and only to the Threads hosts.
-- Provenance: the music and the notes in the effects were composed and rendered with the local XSXB-Band studio from CC0 recordings (marimba, violin section, cello section, double bass, vibraphone, snare cross-stick, shaker). The touch layer of the effects was synthesized in code by shouzhuo-sfx (MIT), without recordings. Everything is encoded to 48kHz Ogg Opus; no music-generation model was used.
-- Accessibility: every sound duplicates visible feedback that is also announced through a live region, so muting loses no information.
+### Embeddable Check
+- `checkEmbeddable` fetches the post's `/embed` page without cookies, with a 10-second timeout (`EMBED_CHECK_TIMEOUT_MS`). `class="Embed"` means `true`; `class="EmbedError"` or HTTP 500 means `false`; anything else is inconclusive and keeps the stored values.
+- After `false`, it fetches the post page without cookies. The marker `barcelona.geoBlockPage` sets `embeddableReason: 'geo-blocked'`, and the dashboard card shows 「未登入看不到」.
+- It must run in a Threads tab, because a cross-site request from an extension page only gets Threads' generic app shell. content.js runs it after a save, the update queue runs it in the worker tab.
 
-### 10. Visual Atmosphere
-- `body::before` paints four champagne radial glows on a layer 25% larger than the viewport and animates it with `ambientDrift` (28s, alternate: translate, rotate, scale). `body` has `isolation: isolate` so the `z-index: -1` layers sit above the body background and below all content.
-- `.pointer-glow` (a fixed, `aria-hidden` leaf element behind the content, `z-index: -1`) is a 560px radial spotlight at its own `--pointer-x`/`--pointer-y` that fades in while `<html data-pointer="active">`; `.article-card::before` adds a 300px highlight at `--spot-x`/`--spot-y` on hover (cards are `isolation: isolate` so the glow sits under their content). Cards also lift 2px with a warm shadow on hover.
-- The top bar is translucent with `backdrop-filter: blur(18px) saturate(1.5)`; the sidebar and list pane are transparent so the glow shows through.
-- The dashboard sidebar starts with a welcome card (ink background, champagne hairline and glow, floating mascot) that greets by hour (夜深了 before 05:00, 早安 before 11:00, 午安 before 18:00, otherwise 晚安) and shows the total and the number saved in the last 7 days.
-- Reduced motion stops the drift and the mascot float, hides both spotlights, and removes card entrance animations.
+### Background Update Queue
+- Started from the sidebar or the batch bar (「更新資料」, `updateAllTimestamps`, dashboard only). It covers the checked posts within the current filtered list, or the whole filtered list when none are checked.
+- Posts are processed one at a time in a single reused background tab. The tab closes after a failed read, at the end of the run, and when the page closes (`pagehide`).
+- Navigation plus extraction may take at most 60 seconds (`POST_FETCH_TIMEOUT_MS`). A timeout counts as a failure and never marks a post expired.
+- `extractPostInfoFromPage` runs in the tab and calls content.js functions already loaded there: `findPostElementFromPostLink`, `readOriginalText`, `extractPostContent`, and `extractTags`. Renaming them or changing their parameters means changing this function too. It checks on DOM mutations, at most once every 80 ms (`POST_INFO_CHECK_INTERVAL_MS`).
+- When neither the original text nor on-screen text is available, it uses the page's `og:description`, except for Threads placeholders and `▓` summaries. Saving never uses this fallback, because the summary can belong to the previous page after in-app navigation.
+- Possible results:
+  1. Post found: `applyActivePostInfo` clears the expired status and writes the time, text, and tags. Only the original text may replace text that is already stored.
+  2. Redirected to another post or page on Threads: expired, `redirected`.
+  3. Not-found page: expired, `post-not-found`.
+  4. Block page because the browser is not logged in (`login-needed`): stored text is kept, expiry marks are cleared, the post counts as failed, and the summary asks the user to log in.
+  5. Unreadable tab URL, e.g. a redirect to another domain: failure only.
+- Results are written every 20 posts (`UPDATE_PERSIST_BATCH_SIZE`), on pause, and at the end. Closing the page loses at most the last 19 finished posts.
+- `mergeArticleUpdates` copies only `ARTICLE_UPDATE_FIELDS` onto records that still exist, so deleted posts do not come back. A post saved again during the run has a new `id`, so the pending result is not applied to it.
+- The run can be paused, resumed, and stopped. Clearing all posts, an overwrite import, or a failed write stops it.
+- While it runs, only the updated card and the counts are rendered again.
 
-## Export & Import Specifications
+### Live Preview
+- A drawer (`#inspector`) opens from the author button or empty card space. It is at most 560px wide and has three tabs: 內嵌預覽, 媒體, and 原始碼與中繼資料.
+- The media tab reads blobs only when shown and revokes their object URLs afterwards. Each file has its dimensions, size, and a download link. The raw tab shows the full text, the embed code, and the metadata.
+- content.js runs inside the preview iframe and measures the `.Embed` container with a `ResizeObserver`. It posts `THREADS_EMBED_RESIZE` only when the height changes.
+- On an `/embed` page without a card (a deleted, private, or login-only post) it posts `THREADS_EMBED_ERROR`. The dashboard then shows its own error state and ignores the iframe's later `load` event.
+- The dashboard reads the height from `THREADS_EMBED_RESIZE`, then from `details.height` (the `MEASURE` format, kept only for compatibility; Threads' own embed page posts a bare, unlabelled number, which is ignored), then from `height` or `scrollHeight`, and applies only values between 100px and 5000px.
+- Loading longer than 10 seconds shows an error with a retry button. If the card loads later, it still appears. Posts without a usable link show an error without retry.
+- The iframe uses `www.threads.com`, so login-only posts do render when the browser is logged in to Threads.
+- Left and Right Arrow move between posts, except on a tab button, on a video, or with a modifier key. The current card is marked `.is-current`.
+- Console warnings about `attribution-reporting` and `shared-storage` come from Meta's response headers and are harmless.
+
+### Filters
+| Filter | Matches |
+| :--- | :--- |
+| `all` | Every post |
+| `author` | One author, case-insensitive |
+| `tag` | One tag, case-insensitive |
+| `noContent` | Posts without text |
+| `noTimestamp` | Posts without `timestamp`, or without `timestampTitle` and with a `timestamp` within 60 seconds of `savedAt` (the save time was used) |
+| `expired` | Posts for which `isExpiredArticle` is true |
+
+- Dashboard: `all`, `expired`, `noContent`, and `noTimestamp` are buttons with counts. `author` and `tag` come from the sidebar clouds and the tag chips on cards; clicking the active one again returns to `all`.
+- Popup: a filter select, plus a second select for the author or tag.
+- `getTagGroups` groups tags without regard to case, counts each post once, and labels the group with its most common spelling.
+- Each cloud shows the top 15 entries (`CLOUD_VISIBLE_LIMIT`) plus the active one, with a button to show all.
+
+### Search and Sorting
+- Search matches `content`, `author`, `tags`, and the path of `postLink` without the domain. `embedCode` is not searched, because its fixed markup would match every post.
+- Input is debounced by 180 ms (`SEARCH_DEBOUNCE_MS`). Search text is cached per post in a `WeakMap`.
+- Sort values: `savedAt-desc` (default), `savedAt-asc`, `timestamp-desc`, `timestamp-asc`, `author-asc`, `author-desc`. Authors are compared with `Intl.Collator('zh-TW')`.
+
+### Rendering and Sync
+- Cards render in batches (`RENDER_BATCH_SIZE`): 60 in the dashboard, 30 in the popup. The next batch loads when the "show more" button nears the viewport or is clicked.
+- Dashboard masonry is a CSS grid with 4px rows. `masonryObserver` sets each card's row span from its real height, so DOM and Tab order stay in sort order. Cards must not use `content-visibility: auto`.
+- Dashboard cards show the saved time when sorted by `savedAt`, otherwise the post time.
+- Both pages apply `chrome.storage.onChanged` events through `applyStoredArticleChanges`, which changes only the affected posts and ignores echoes of the page's own writes.
+
+### Deleting and Undo
+- Batch deletes, clear-all, and dashboard single deletes ask for confirmation. The popup's single delete does not.
+- Every delete shows an undo toast for 8 seconds (`UNDO_TOAST_DURATION_MS`), paused while the pointer or keyboard focus is on it. Only one exists at a time; a new one ends the previous one.
+- Dashboard: records are removed at once and undo writes them back. If that write fails, the undo toast appears again.
+- Popup: posts only disappear from the screen (`removeAfterUndoWindow`), and the records are removed when the toast expires. Closing the popup before that deletes nothing, and a post saved again meanwhile is kept.
+- Overwrite imports need a second confirmation and cannot be undone. Deleting all images or all videos in 「設定」 asks for confirmation, keeps the text, and cannot be undone.
+
+### Dialogs, Focus, and Screen Readers
+- Native `confirm()`, `alert()`, and `prompt()` are never used, because in a popup they close together with it and return their default value.
+- Every dialog and the preview drawer has `role="dialog"`, `aria-modal="true"`, a labelled title, initial focus, a Tab trap, Esc to close, and focus return to the control that opened it (after the preview, the author button of the current card).
+- Controls inside dialogs must not use `transition: all`. A control that also transitions `visibility` is still hidden in the first frame, and the initial `focus()` fails.
+- Re-rendering keeps focus through `captureCardFocus` and `restoreCardFocus`. If the card is gone, focus moves to the card now in that position, or to the list heading.
+- Starting an update from the sidebar moves focus to 「暫停」, because the start button is hidden. When the run ends, focus lost with the hidden controls returns to the start button, or to the select-all checkbox when it was in the batch bar. Focus that is somewhere else stays there. `isFocusLost` also counts hidden and disabled elements as lost.
+- The card checkbox and the preview, 「展開全文」, open, copy, and delete buttons have an `aria-label` with the author and time (`getArticleLabel`). The tag buttons do not. Relative times also carry the full date.
+- `announce()` writes search, filter, selection, and copy results to the live region `#liveStatus`.
+- Toasts are `role="status"`, including errors. Notifications on Threads pages use `role="alert"` for errors.
+- Messages stay for 4 seconds and errors for 6 seconds, or 120 ms per character when that is longer. Hovering pauses the countdown.
+- Filter buttons use `aria-pressed`, cloud toggles and 「展開全文」 use `aria-expanded`, and unavailable controls use the `disabled` attribute.
+
+### Theme and Design Rules
+- The dashboard 「外觀」 select offers system, light, and dark. The popup, the dashboard, and the notifications on Threads follow it. The save button follows Threads' own dark mode (`.__fb-dark-mode`).
+- `theme.js` sets `data-theme` on `<html>` before first paint. Google Fonts load after the first frame, because an `@import` or an earlier `<link>` would block painting while the font host is slow.
+- Colors are defined once in `ui.css` with `light-dark()`. Use its tokens and components instead of new values: `--primary` for main actions, checkboxes, switches, and pressed tags; `--accent` for selected cards, the tab underline, and progress; `--focus` for focus outlines; `--danger` only for delete, stop, expired, and errors. Buttons and notices on Threads pages do not load `ui.css`; their colors are in `styles.css`.
+- Font sizes are limited to 12, 14, 16, and 20px (`--fs-meta`, `--fs-ui`, `--fs-read`, `--fs-title`).
+- Text contrast is at least 4.5:1 in both themes.
+- Every focusable control has a 2px focus outline with a contrast of at least 3:1. On the inverted background of a toast it uses `--on-ink` instead of `--focus`.
+- New motion must stop under `prefers-reduced-motion: reduce`. `ui.css` handles this for the popup and dashboard, `styles.css` for Threads pages. The background glow stops moving and the pointer spotlight is hidden.
+- States shown only by background color need an outline with system colors under `@media (forced-colors: active)`.
+- Hit targets should be at least 24x24px. Known exceptions: checkboxes (16x16px), and in the dashboard the tag chips on cards (22px high) and the author buttons (about 20px high).
+
+### Sound Effects and Music
+| Effect | Played when |
+| :--- | :--- |
+| `save` | A post is saved or updated on Threads; also as a preview when sound effects are switched on |
+| `copy` | Embed code is copied |
+| `delete` | Posts, or all images or videos, are deleted |
+| `undo` | A delete is undone |
+| `complete` | An import, export, or update run finishes |
+| `error` | An error toast or an error notification appears |
+
+- Cancelled actions play nothing. Every sound repeats visible feedback, so muting loses no information.
+- The popup and Threads pages have no switch of their own and follow the dashboard settings.
+- `playSound(name)` plays the files listed in `SOUND_EFFECT_FILES`. A new effect used on Threads pages must also be added to `web_accessible_resources`.
+- Background music plays only in the dashboard, through a looping `<audio>` element. It pauses while the tab is hidden and waits for the first click or key press when autoplay is blocked.
+- All audio was made from CC0 instrument recordings and synthesized touch sounds, without a music-generation model.
+
+## Export and Import
+Field-by-field formats and compatibility notes are in [docs/data-format.md](./docs/data-format.md).
 
 ### Export Formats
-All exports are selection-aware: when posts are checked only those are exported, otherwise the current filtered list is exported.
+| Format | File | Can be imported |
+| :--- | :--- | :--- |
+| Embed only (僅內嵌碼) | `threads-embed-codes-YYYY-MM-DD.js` | Yes, without text, tags, or times |
+| Featured (精選格式, for Threadfolio) | `threads-featured-data-YYYY-MM-DD.js` | Yes, without times and status |
+| Full backup (完整備份) | `threads-full-data-YYYY-MM-DD.js` | Yes |
+| JSON | `threads-full-data-YYYY-MM-DD.json` | Yes, same fields as the full backup |
+| Markdown | `threads-posts-YYYY-MM-DD.md` | No |
+| CSV | `threads-posts-YYYY-MM-DD.csv` | No |
+| With images and videos (含圖片和影片, dashboard only) | folder `Threadkeep-YYYYMMDD-HHMMSS/` | `posts.json` only, text only |
 
-1. Embed Only: `threads-embed-codes-YYYY-MM-DD.js`
-   ```javascript
-   const posts = [
-       '<blockquote data-theme="auto" class="text-post-media" data-text-post-permalink="...">...</blockquote>'
-   ];
-   ```
-2. Featured Data: `threads-featured-data-YYYY-MM-DD.js` (Formatted for Threadfolio; author without @ prefix; includes `embeddable` and `embeddableCheckedAt` only for posts that have been checked, plus `embeddableReason` when known)
-   ```javascript
-   const posts = [
-       {
-           "embedCode": "<blockquote data-theme=\"auto\" class=\"text-post-media\" ...>...</blockquote>",
-           "postLink": "https://www.threads.com/@user/post/...",
-           "author": "user",
-           "content": "...",
-           "tags": ["JavaScript"]
-       }
-   ];
-   ```
-3. Full Backup Data: `threads-full-data-YYYY-MM-DD.js` (Content, timestamp, tag, and expiry fields, plus `embeddable`, `embeddableReason` when known, and `embeddableCheckedAt` for posts that have been checked. It omits `id`, and import generates a new one.)
-   ```javascript
-   const posts = [
-       {
-           "embedCode": "<blockquote data-theme=\"auto\" class=\"text-post-media\" ...>...</blockquote>",
-           "postLink": "https://www.threads.com/@user/post/...",
-           "author": "user",
-           "content": "...",
-           "timestamp": "2026-05-29T02:00:00.000Z",
-           "timestampTitle": "May 29, 2026, 10:00 AM",
-           "savedAt": "2026-05-29T02:10:00.000Z",
-           "tags": ["JavaScript"],
-           "status": "active",
-           "expiredAt": "",
-           "expiredReason": "",
-           "expiredCheckedAt": ""
-       }
-   ];
-   ```
-   Note: `<script>` tags are stripped from `embedCode` on export and re-appended on import.
-4. JSON: `threads-full-data-YYYY-MM-DD.json` (a bare array with the same fields as the full backup; importable)
-5. Markdown: `threads-posts-YYYY-MM-DD.md` (one `##` heading per post with author and local post time, then escaped content with URLs as `<https://…>`, tags, and link; not importable)
-6. CSV: `threads-posts-YYYY-MM-DD.csv` (UTF-8 with BOM, columns 作者, 內文, 發文時間, 儲存時間, 標籤, 狀態, 貼文網址; cells starting with `=`, `+`, `-`, `@` are prefixed with `'` against formula execution; not importable)
-7. With images and videos (dashboard only, `exportMediaFolder` in dashboard.js): the user picks a location with `showDirectoryPicker` and a new folder `Threadkeep-YYYYMMDD-HHMMSS/` is written with `posts.json` (full backup fields plus `media`, a list of relative paths) and `media/<author>_<post code>_<n>.<ext>` (`n` is the file's position in the post plus 1). When the picked folder is itself named exactly `Threadkeep-YYYYMMDD-HHMMSS`, that folder is updated instead: files with the same name and size are skipped, a file with the same name but another size is written next to the old one as `<name>-<size>.<ext>`, exported posts replace their entries in `posts.json`, posts found only in the folder are kept after them, no file is ever deleted, and an unreadable `posts.json` stops the export before anything is written. Files that cannot be read or written are skipped and counted in the final message. Importing `posts.json` restores text only; the `media` field is dropped. Browsers without the File System Access API (Brave by default) show a message instead.
+- Checked posts are exported when there are any, including those hidden by the current filter; otherwise the filtered list is exported (`getExportTargets`).
+- Dates in file names and times in Markdown and CSV are local time. Other formats keep ISO 8601 values.
+- `<script>` tags are stripped from exported embed codes.
 
-File name dates and the Markdown and CSV times use the computer's local time.
+Embed only: single-quoted strings. Posts without an embed code are left out.
+```javascript
+const posts = [
+    '<blockquote data-theme="auto" class="text-post-media" data-text-post-permalink="...">...</blockquote>'
+];
+```
+
+Featured: `author` never starts with `@`. The `embeddable*` fields are present only when known.
+```javascript
+const posts = [
+    {
+        "embedCode": "<blockquote ...>...</blockquote>",
+        "postLink": "https://www.threads.com/@user/post/...",
+        "author": "user",
+        "content": "...",
+        "tags": ["JavaScript"],
+        "embeddable": true,
+        "embeddableCheckedAt": "2026-05-29T02:10:05.000Z"
+    }
+];
+```
+
+Full backup: the featured fields plus the time and status fields, with `""` for missing values. It leaves out `id` and `timestampUpdatedAt`. The JSON format is the same array without `const posts =`.
+```javascript
+const posts = [
+    {
+        "embedCode": "<blockquote ...>...</blockquote>",
+        "postLink": "https://www.threads.com/@user/post/...",
+        "author": "user",
+        "content": "...",
+        "timestamp": "2026-05-29T02:00:00.000Z",
+        "timestampTitle": "May 29, 2026, 10:00 AM",
+        "savedAt": "2026-05-29T02:10:00.000Z",
+        "tags": ["JavaScript"],
+        "status": "active",
+        "expiredAt": "",
+        "expiredReason": "",
+        "expiredCheckedAt": ""
+    }
+];
+```
+
+- Markdown: one `##` heading per post (author and time), then the escaped text, tags, and link.
+- CSV: UTF-8 with BOM, columns 作者, 內文, 發文時間, 儲存時間, 標籤, 狀態, 貼文網址. Cells that start with `=`, `+`, `-`, `@`, a tab, or a carriage return get a leading `'` so that spreadsheets do not run them as formulas.
+
+### Media Folder Export
+- `exportMediaFolder` asks for a location with `showDirectoryPicker` and writes `posts.json` (full backup fields plus `media`, a list of relative paths) and `media/<author>_<post code>_<n>.<ext>`, where `n` is `position` plus 1.
+- Picking an existing folder named `Threadkeep-YYYYMMDD-HHMMSS` updates that folder instead of creating one:
+  - A file with the same name and size is skipped. With another size, the new file is written beside it as `<name>-<size>.<ext>`.
+  - Exported posts replace their entries in `posts.json` but keep the media paths already listed. Posts found only in the folder stay.
+  - No file is deleted. An unreadable `posts.json` stops the export before anything is written.
+- Files that cannot be read or written are skipped and counted in the final message.
+- When none of the posts has stored media, nothing is written. Browsers without the File System Access API (Brave by default) show a message instead.
 
 ### Import Pipeline
-- Sources: a file picker (`.js` / `.json`) in both surfaces (dashboard sidebar 「匯入」, popup 「更多」 → 「匯入…」), plus a paste-text dialog in the popup. Exports live in the dashboard sidebar 「匯出」 popover, whose label states the scope (「匯出已選取的 N 篇」 or 「匯出目前列表的 N 篇」), and in the popup 「更多」 menu.
-- Files and pasted text follow the same rule, based on content instead of extension: text that starts with `[` or `{` is parsed directly with `JSON.parse` (bare array or `{ "savedArticles": [...] }` wrapper); anything else goes through a two-stage parser: `JSON.parse` on the `const posts = [...]` array (the featured and full exports are JSON) -> regular expression extraction of single-quoted embed codes that contain `data-text-post-permalink` (the embed-only export). No `eval`/`new Function` fallback exists, because the extension page CSP blocks dynamic evaluation.
-- Validation (`validateImportedArticles` in article-list.js) runs on every record before anything is written: text fields must be strings, `tags` an array of strings, `embeddable` a boolean, `postLink` an `https://` threads.com / threads.net URL without whitespace, and a record with `embedCode` must also have `postLink`. One bad record rejects the whole file with a message naming the record number and field. Only known fields are kept. Records get a new id, except those without a post code in the link, which keep the id from the file (numbers become strings). The imported `embedCode` markup is never stored: `normalizeImportedArticle` replaces it with `buildThreadsEmbedCode(postLink)`, so edited HTML in a file cannot reach storage or a later export. `buildThreadsEmbedCode`, `escapeHtml` and `isThreadsPostLink` live in article-store.js, so the content script, popup and dashboard share them.
-- Modes: Merge (deduplicates on the storage key, i.e. the post code, including duplicates inside the imported file, and inserts new posts by `savedAt`) or Overwrite (replaces the entire database, gated behind a second confirmation modal).
+1. Sources: a `.js` or `.json` file, or pasted text (popup only).
+2. The format is decided by content, not extension (`parsePastedText`, `readImportFile`). Text that starts with `[` or `{` is parsed as JSON: an array, or an object with a `savedArticles` array.
+3. Other text goes to `parseJsEmbedFile`, which tries `JSON.parse` on the `const posts = [...]` array and then collects single-quoted embed codes. There is no `eval` or `new Function`.
+4. `validateImportedArticles` checks every record before anything is written. Text fields must be strings, `tags` an array of strings, `embeddable` a boolean, and `postLink` a URL accepted by `isThreadsPostLink`. A record with `embedCode` needs a `postLink`. One bad record rejects the whole file and names the record and field.
+5. `normalizeImportedArticle` keeps only known fields, assigns a new `id`, and replaces `embedCode` with `buildThreadsEmbedCode(postLink)`.
+6. The user chooses a mode. Merge adds only posts whose storage key is new; for duplicates inside the file, the first one counts. Overwrite replaces everything after a second confirmation.
 
-## Security & Content Security Policy (CSP)
-- Permissions: `storage`, `unlimitedStorage`, `scripting`. Media downloads need no extra host permission because the media hosts answer with `Access-Control-Allow-Origin: *`.
-- Web-accessible resources: only `sounds/save.ogg` and `sounds/error.ogg`, matched to the four Threads hosts.
-- Minimum Chrome version: 123 (`light-dark()`).
-- Host Permissions: `https://www.threads.com/*`, `https://threads.com/*`, `https://www.threads.net/*`, `https://threads.net/*`
-- CSP Headers: `script-src 'self'; object-src 'self'; frame-src https://www.threads.com https://www.threads.net https://*.threads.com https://*.threads.net;` (No inline scripts, no remote CDN scripts; the only remote resource is the Google Fonts stylesheet appended by theme.js as a non-blocking `<link>`)
-- PostMessage Security: messages must come from the current preview iframe (`event.source`) and a Threads origin (`threads.net`, `threads.com`), plus a bounded height range on incoming iframe resize messages.
-- XSS Prevention: Safe text node rendering (`textContent` / `escapeHtml`) for user-controlled strings in dashboard preview metadata, and `sanitizeUrl` for every rendered link or iframe source.
-- Storage Safety: `safeStorageGet` / `safeStorageSet` guard against `Extension context invalidated` exceptions after an extension reload.
+An embed-only file has no times, so imported posts get the import time as `timestamp` and `savedAt`.
 
-## Development & Local Testing
-- Pure front-end extension with zero build steps and zero local server requirements.
-- Clone repository and navigate to `chrome://extensions/` in Chromium-based browsers.
-- Enable **Developer Mode** in the top right.
-- Click **Load unpacked** and select the project root directory.
-- Conventions: no `style` attributes or inline event handlers in HTML (strict CSP; runtime values such as masonry spans, spotlight positions, and stagger indexes are set from JS as CSS variables or single properties), use ui.css tokens and components with only the 12/14/16/20px sizes, register new sounds in `SOUND_EFFECT_FILES` (and in `web_accessible_resources` if Threads pages need them), no native browser dialogs, new modals must implement focus trapping and focus restoration, and any stored-field change must be mirrored in README.md, this file, and the export/import modules.
-- Community files (Traditional Chinese): [CONTRIBUTING.md](./.github/CONTRIBUTING.md) (setup, manual test checklist, commit and PR flow), [CODE_OF_CONDUCT.md](./.github/CODE_OF_CONDUCT.md), [SECURITY.md](./.github/SECURITY.md) (vulnerabilities go through GitHub private vulnerability reporting, not public issues), [ACCESSIBILITY.md](./ACCESSIBILITY.md) (WCAG 2.2 AA target and known limitations). Issue forms and the PR template live in `.github/`.
+## Security
+Report vulnerabilities as described in [SECURITY.md](./.github/SECURITY.md), not in public issues.
+
+- Permissions: `storage`, `unlimitedStorage` (no 10 MB limit), and `scripting`. There is no `tabs` permission; the host permissions already expose the worker tab's URL while it is on Threads.
+- Host permissions: `https://www.threads.com/*`, `https://threads.com/*`, `https://www.threads.net/*`, `https://threads.net/*`. The media hosts need none, because they answer with `Access-Control-Allow-Origin: *`.
+- CSP for extension pages: `script-src 'self'; object-src 'self'; frame-src https://www.threads.com https://www.threads.net https://*.threads.com https://*.threads.net;`
+- `web_accessible_resources`: only `sounds/save.ogg` and `sounds/error.ogg`, only for the four Threads hosts.
+- Incoming messages: the dashboard accepts one only when `event.source` is the current preview iframe and `event.origin` is `threads.com`, `threads.net`, or a subdomain. An embed error must also name the post on screen.
+- Outgoing messages: content.js also runs in Threads embeds on other websites. It posts only when `getExtensionParentOrigin()` confirms that the direct parent is this extension, and only to that origin, never to `'*'`.
+- XSS prevention: saved strings are rendered with `textContent` or `escapeHtml`, and every link and iframe source goes through `sanitizeUrl`, which allows only `http` and `https`.
+- After the extension is reloaded, `safeStorageGet` and `safeStorageSet` in content.js handle the "Extension context invalidated" error of tabs that are still open.
+
+## Development
+- Install: open `chrome://extensions/`, turn on Developer mode, choose Load unpacked, and select the project root.
+- Tests: `bun test tests/`. No packages need to be installed.
+- After changing `content.js`, `styles.css`, `article-store.js`, or `sound.js`, reload the extension and then the Threads tab.
+- Log prefixes: `[Threadkeep]` in the content script, service worker, and shared modules, `[Dashboard]` in dashboard.js, `[Popup]` in popup.js.
+- Contributor conventions, reload rules for each file, and the manual test checklist are in [.github/CONTRIBUTING.md](./.github/CONTRIBUTING.md).
+- A change to a stored field must be mirrored in [docs/data-format.md](./docs/data-format.md), this file, and the export and import code.
 
 ## Documentation
-- [README: Quick Start](./README.md#快速開始): requirements, loading the unpacked extension, saving the first post.
-- [README: Features](./README.md#功能): feature overview table and per-feature details.
-- [README: Usage Guide](./README.md#使用指南): dashboard operations, preview shortcuts, export formats and examples, import pipeline.
-- [README: Settings & Permissions](./README.md#設定與權限): preference keys and defaults, permissions, CSP.
-- [README: Technical Reference](./README.md#技術說明): architecture diagrams, core algorithms, data model.
-- [CHANGELOG.md](./CHANGELOG.md): release history (Keep a Changelog, Traditional Chinese).
-- [tests/](./tests/): unit tests in `node:test` format, run with `bun test tests/`. `release.test.js` fails when the version in `manifest.json` differs from CHANGELOG.md, README.md, llms.txt, SECURITY.md, or ACCESSIBILITY.md, when a script in `src/` does not parse, or when a file the extension loads is missing.
-- [.github/workflows/](./.github/workflows/): `ci.yml` runs the tests and packages `Threadkeep-<version>.zip` on every pull request and push to `main`; `release.yml` runs on `v*` tags, reuses `ci.yml`, checks that the tag matches `manifest.json`, and creates a GitHub Release with the zip and that version's CHANGELOG section. The GitHub Pages site is deployed separately from `docs/` on `main`. Nothing is published to the Chrome Web Store. `.github/dependabot.yml` checks the GitHub Actions monthly and opens one grouped pull request; the Bun version pinned in `ci.yml` is updated by hand.
-- [CONTRIBUTING.md](./.github/CONTRIBUTING.md): development setup, reload rules per file, manual test checklist, commit and PR flow.
-- [ACCESSIBILITY.md](./ACCESSIBILITY.md), [SECURITY.md](./.github/SECURITY.md), [CODE_OF_CONDUCT.md](./.github/CODE_OF_CONDUCT.md).
+All documents except this one are in Traditional Chinese.
+
+- [README.md](./README.md): entry point. What the extension is, installation, feature overview, FAQ.
+- [docs/guide.md](./docs/guide.md): user guide. How to operate every feature.
+- [docs/architecture.md](./docs/architecture.md): technical reference. Project structure, architecture diagrams, algorithms, security.
+- [docs/data-format.md](./docs/data-format.md): storage schema, export file formats, import validation, compatibility.
+- [CHANGELOG.md](./CHANGELOG.md): release history in Keep a Changelog format.
+- [.github/CONTRIBUTING.md](./.github/CONTRIBUTING.md): development setup, conventions, manual test checklist, commit, pull request, and release steps.
+- [ACCESSIBILITY.md](./ACCESSIBILITY.md): WCAG 2.2 AA target, supported features, known limitations, automated check results.
+- [.github/SECURITY.md](./.github/SECURITY.md): supported versions, private vulnerability reporting, scope.
+- [.github/CODE_OF_CONDUCT.md](./.github/CODE_OF_CONDUCT.md): rules for taking part in the project.
+- [tests/](./tests/): unit tests in `node:test` format. `release.test.js` fails when a document states another version than `manifest.json`, a script does not parse, or a file the extension loads is missing.
+- [.github/workflows/](./.github/workflows/): `ci.yml` runs the tests and packages `Threadkeep-<version>.zip` on pull requests and pushes to `main`. `release.yml` runs on `v*` tags and creates or updates the GitHub Release with that zip and the matching CHANGELOG section.
 
 ## License
-Licensed under the [MIT License](./LICENSE).
+[MIT License](./LICENSE)

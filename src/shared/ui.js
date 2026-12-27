@@ -93,7 +93,7 @@ function showCopyFeedback(button) {
 }
 function isFocusLost() {
   const active = document.activeElement;
-  return !active || active === document.body || !active.isConnected || active.disabled;
+  return !active || active === document.body || !active.isConnected || active.disabled || !active.checkVisibility();
 }
 function getCardFocusSelector(el) {
   if (el.classList.contains('article-checkbox')) return '.article-checkbox';

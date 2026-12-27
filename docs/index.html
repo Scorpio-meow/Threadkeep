@@ -218,7 +218,7 @@
               <h3 class="stage__title">擴充功能擷取並清洗</h3>
               <div class="stage__ui" data-ui aria-hidden="true">
                 <code
-                  class="ui-snippet">&lt;blockquote class="text-post-media" data-text-post-permalink="https://www.threads.com/@pinyu.daily/post/DQx7mK2pLsA"&gt;</code>
+                  class="ui-snippet">&lt;blockquote data-theme="auto" class="text-post-media" data-text-post-permalink="https://www.threads.com/@pinyu.daily/post/DQx7mK2pLsA"&gt;</code>
                 <dl class="ui-fields">
                   <div>
                     <dt>作者</dt>
@@ -523,9 +523,9 @@ See what @ocean.yuan_07 is saying on Threads</script>
         <div class="export tabs" data-tabs data-reveal style="--i: 2">
           <div class="tabs__list" role="tablist" aria-label="匯出格式">
             <button class="tabs__tab" type="button" role="tab" id="export-tab-embed" aria-controls="export-panel-embed"
-              aria-selected="true">簡易版嵌入碼</button>
+              aria-selected="true">僅內嵌碼</button>
             <button class="tabs__tab" type="button" role="tab" id="export-tab-featured"
-              aria-controls="export-panel-featured" aria-selected="false" tabindex="-1">精選貼文資料</button>
+              aria-controls="export-panel-featured" aria-selected="false" tabindex="-1">精選格式</button>
             <button class="tabs__tab" type="button" role="tab" id="export-tab-full" aria-controls="export-panel-full"
               aria-selected="false" tabindex="-1">完整備份</button>
           </div>
@@ -539,8 +539,8 @@ See what @ocean.yuan_07 is saying on Threads</script>
               <p class="export__use"><strong>適合</strong>手刻的個人網站、部落格文章</p>
             </div>
             <pre class="code"><code data-highlight>const posts = [
-    '&lt;blockquote class="text-post-media" data-text-post-permalink="https://www.threads.com/@pinyu.daily/post/DQx7mK2pLsA" …&gt;…&lt;/blockquote&gt;',
-    '&lt;blockquote class="text-post-media" data-text-post-permalink="https://www.threads.com/@ocean.yuan_07/post/DQv3Rn8eTqB" …&gt;…&lt;/blockquote&gt;'
+    '&lt;blockquote data-theme="auto" class="text-post-media" data-text-post-permalink="https://www.threads.com/@pinyu.daily/post/DQx7mK2pLsA" …&gt;…&lt;/blockquote&gt;',
+    '&lt;blockquote data-theme="auto" class="text-post-media" data-text-post-permalink="https://www.threads.com/@ocean.yuan_07/post/DQv3Rn8eTqB" …&gt;…&lt;/blockquote&gt;'
 ];</code></pre>
           </div>
           <div class="tabs__panel export__panel" role="tabpanel" id="export-panel-featured"
@@ -554,7 +554,7 @@ See what @ocean.yuan_07 is saying on Threads</script>
             </div>
             <pre class="code"><code data-highlight>const posts = [
     {
-        "embedCode": "&lt;blockquote class=\"text-post-media\" …&gt;…&lt;/blockquote&gt;",
+        "embedCode": "&lt;blockquote data-theme=\"auto\" class=\"text-post-media\" …&gt;…&lt;/blockquote&gt;",
         "postLink": "https://www.threads.com/@pinyu.daily/post/DQx7mK2pLsA",
         "author": "pinyu.daily",
         "content": "週末去台南吃了一輪，\n牛肉湯排了四十分鐘還是值得。…",
@@ -576,7 +576,7 @@ See what @ocean.yuan_07 is saying on Threads</script>
             </div>
             <pre class="code"><code data-highlight>const posts = [
     {
-        "embedCode": "&lt;blockquote class=\"text-post-media\" …&gt;…&lt;/blockquote&gt;",
+        "embedCode": "&lt;blockquote data-theme=\"auto\" class=\"text-post-media\" …&gt;…&lt;/blockquote&gt;",
         "postLink": "https://www.threads.com/@pinyu.daily/post/DQx7mK2pLsA",
         "author": "pinyu.daily",
         "content": "週末去台南吃了一輪，\n…",
@@ -612,7 +612,7 @@ See what @ocean.yuan_07 is saying on Threads</script>
         <div class="ecosystem">
           <div class="ecosystem__copy">
             <h3 class="ecosystem__title" data-reveal>搭配 Threadfolio，把收藏變成網站</h3>
-            <p class="ecosystem__text" data-reveal style="--i: 1">把「精選貼文資料」交給這個前端專案當資料來源，就能得到一個可搜尋、可依標籤瀏覽的精選貼文頁。</p>
+            <p class="ecosystem__text" data-reveal style="--i: 1">把「精選格式」匯出檔交給這個前端專案當資料來源，就能得到一個可搜尋、可依標籤瀏覽的精選貼文頁。</p>
             <div class="ecosystem__links" data-reveal style="--i: 2">
               <a class="text-link" href="https://scorpio-meow.github.io/Threadfolio-Example/">
                 Threadfolio 範例網站
@@ -702,22 +702,23 @@ See what @ocean.yuan_07 is saying on Threads</script>
       <div class="container dev">
         <header class="section-head dev__intro">
           <h2 class="section-title" id="dev-title" data-reveal>給開發者的實作筆記</h2>
-          <p class="section-lead" data-reveal style="--i: 1">以下是幾個關鍵做法的精簡節錄。完整的流程圖、資料結構與注意事項都在 README，AI 工具可以直接讀
+          <p class="section-lead" data-reveal style="--i: 1">以下是幾個關鍵做法的精簡節錄。流程圖、檔案職責與安全設計在技術說明，儲存欄位與匯出檔在資料格式，AI 工具可以直接讀
             llms.txt。</p>
           <div class="dev__links" data-reveal style="--i: 2">
-            <a class="btn btn--ghost btn--sm" href="https://github.com/Scorpio-meow/Threadkeep#readme">
+            <a class="btn btn--ghost btn--sm" href="https://github.com/Scorpio-meow/Threadkeep/blob/main/docs/architecture.md">
               <svg class="icon" aria-hidden="true">
                 <use href="assets/icons.svg#i-file-code"></use>
               </svg>
-              README 技術文件
+              技術說明
             </a>
+            <a class="text-link" href="https://github.com/Scorpio-meow/Threadkeep/blob/main/docs/data-format.md">資料格式</a>
             <a class="text-link" href="https://github.com/Scorpio-meow/Threadkeep/blob/main/llms.txt">llms.txt</a>
           </div>
         </header>
         <div class="dev__notes">
           <article class="note">
             <div class="note__copy">
-              <h3 class="note__title" data-reveal>嵌入碼評分</h3>
+              <h3 class="note__title" data-reveal>內嵌碼評分</h3>
               <p class="note__text" data-reveal style="--i: 1">對話框裡可能同時有純連結和完整內嵌碼。每個唯讀欄位依內容加權，分數最高的就是帶
                 <code>data-text-post-permalink</code> 的 blockquote。
               </p>
@@ -769,7 +770,7 @@ if (/threads\.com/i.test(value)) score += 100;</code></pre>
           <article class="note">
             <div class="note__copy">
               <h3 class="note__title" data-reveal>預覽高度回報與來源驗證</h3>
-              <p class="note__text" data-reveal style="--i: 1">Threads 的內嵌頁不會回報高度，所以 <code>content.js</code> 也注入預覽框架，用
+              <p class="note__text" data-reveal style="--i: 1">Threads 的內嵌頁只送出一個沒有標明用途的數字，所以 <code>content.js</code> 也注入預覽框架，用
                 <code>ResizeObserver</code> 量 <code>.Embed</code> 的高度，有變化才用 <code>postMessage</code>
                 回傳。控制面板只接受目前預覽框架、而且來自 Threads 網域的訊息。
               </p>
@@ -815,14 +816,15 @@ if (/threads\.com/i.test(value)) score += 100;</code></pre>
             </div>
             <div class="aside-block">
               <h3 class="aside-block__title">之後怎麼更新</h3>
-              <p>重新下載或 <code>git pull</code> 之後，到擴充功能管理頁按它的重新載入按鈕，再重新整理 Threads 頁面。</p>
+              <p>把新版的檔案覆蓋到原本的資料夾（或執行 <code>git pull</code>），到擴充功能管理頁按重新載入，再重新整理 Threads 頁面。</p>
+              <p>不要換資料夾，也不要移除原本的擴充功能：換資料夾會看不到原本的收藏，移除會把收藏刪掉。</p>
             </div>
           </div>
         </div>
         <ol class="steps">
           <li class="step" data-reveal>
-            <h3 class="step__title">先下載原始碼</h3>
-            <p class="step__text">用 Git 複製專案，或下載 ZIP 後解壓縮。</p>
+            <h3 class="step__title">先下載 Threadkeep</h3>
+            <p class="step__text">下載最新版的 ZIP，解壓縮到一個會長期保留的資料夾；或用 Git 複製專案。</p>
             <div class="cmd">
               <code class="cmd__text" id="cmd-clone">git clone https://github.com/Scorpio-meow/Threadkeep.git</code>
               <button class="cmd__copy" type="button" data-copy="cmd-clone" aria-label="複製 git clone 指令">
@@ -835,11 +837,11 @@ if (/threads\.com/i.test(value)) score += 100;</code></pre>
               </button>
             </div>
             <a class="btn btn--ghost btn--sm"
-              href="https://github.com/Scorpio-meow/Threadkeep/archive/refs/heads/main.zip">
+              href="https://github.com/Scorpio-meow/Threadkeep/releases/latest">
               <svg class="icon" aria-hidden="true">
                 <use href="assets/icons.svg#i-download-simple"></use>
               </svg>
-              下載 ZIP
+              下載最新版
             </a>
           </li>
           <li class="step" data-reveal>
@@ -863,7 +865,7 @@ if (/threads\.com/i.test(value)) score += 100;</code></pre>
           </li>
           <li class="step" data-reveal>
             <h3 class="step__title">最後載入未封裝項目</h3>
-            <p class="step__text">點「載入未封裝項目」，選取含有 <code>manifest.json</code> 的專案資料夾，再把「Threadkeep」釘選到工具列。</p>
+            <p class="step__text">點「載入未封裝項目」，選取含有 <code>manifest.json</code> 的資料夾，再把「Threadkeep」釘選到工具列。</p>
           </li>
         </ol>
       </div>
@@ -938,7 +940,9 @@ if (/threads\.com/i.test(value)) score += 100;</code></pre>
             <h2 class="site-footer__heading">專案</h2>
             <ul>
               <li><a href="https://github.com/Scorpio-meow/Threadkeep">GitHub 原始碼</a></li>
-              <li><a href="https://github.com/Scorpio-meow/Threadkeep#readme">README 技術文件</a></li>
+              <li><a href="https://github.com/Scorpio-meow/Threadkeep/releases/latest">下載最新版</a></li>
+              <li><a href="https://github.com/Scorpio-meow/Threadkeep/blob/main/docs/guide.md">使用手冊</a></li>
+              <li><a href="https://github.com/Scorpio-meow/Threadkeep/blob/main/docs/architecture.md">技術說明</a></li>
               <li><a href="https://github.com/Scorpio-meow/Threadkeep/issues">回報問題</a></li>
               <li><a href="https://github.com/Scorpio-meow/Threadkeep/blob/main/llms.txt">llms.txt</a></li>
             </ul>

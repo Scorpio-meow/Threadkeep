@@ -305,7 +305,7 @@ function setupModalListeners() {
     deactivateModal('importModal');
     const confirmed = await showConfirm(
       '確認完全覆寫',
-      `這會刪除目前已儲存的 ${allArticles.length} 篇貼文，改以匯入的檔案內容取代。此動作無法復原。`,
+      `這會刪除目前已儲存的 ${allArticles.length} 篇貼文，改以匯入的檔案內容取代。檔案裡沒有的貼文，圖片和影片也會一起刪除。此動作無法復原。`,
       { confirmText: '覆寫全部資料' }
     );
     if (pendingResolve) pendingResolve(confirmed ? 'overwrite' : null);
@@ -527,6 +527,12 @@ function createCardIconButton(tagName, className, icon, label, title) {
   button.appendChild(cloneCardIcon(icon));
   return button;
 }
+function setExpandButtonState(button, article, isExpanded) {
+  const text = isExpanded ? '收起全文' : '展開全文';
+  button.textContent = text;
+  button.setAttribute('aria-expanded', String(isExpanded));
+  button.setAttribute('aria-label', `${text}：${getArticleLabel(article)}`);
+}
 function createArticleCard(article) {
   const card = document.createElement('div');
   card.className = 'article-card';
@@ -578,7 +584,7 @@ function createArticleCard(article) {
     expandBtn.type = 'button';
     expandBtn.className = 'expand-text-btn';
     expandBtn.dataset.action = 'toggle-expand';
-    expandBtn.textContent = '展開全文';
+    setExpandButtonState(expandBtn, article, false);
     bodyEl.appendChild(expandBtn);
   } else if (rawContent) {
     bodyEl.textContent = rawContent;
@@ -654,11 +660,11 @@ function handleArticleListClick(e) {
   switch (actionEl.dataset.action) {
     case 'toggle-expand': {
       const collapse = actionEl.previousElementSibling;
-      if (!collapse) return;
-      const isExpanded = actionEl.dataset.expanded !== 'true';
+      const article = findArticleById(articleId);
+      if (!collapse || !article) return;
+      const isExpanded = collapse.dataset.expanded !== 'true';
       collapse.dataset.expanded = String(isExpanded);
-      actionEl.textContent = isExpanded ? '收起全文' : '展開全文';
-      actionEl.dataset.expanded = String(isExpanded);
+      setExpandButtonState(actionEl, article, isExpanded);
       break;
     }
     case 'filter-tag':
@@ -938,6 +944,7 @@ async function updateAllTimestamps() {
   cancelUpdateBtn.disabled = false;
   delete updateControlsContainer.dataset.paused;
   updateStatusBadge.textContent = '執行中';
+  if (isFocusLost()) pauseUpdateBtn.focus();
   if (updateProgressText) updateProgressText.textContent = `更新中 (0/${articlesNeedingUpdate.length})`;
   if (updateProgressFill) updateProgressFill.style.width = '0%';
   if (updatingStatItem) updatingStatItem.classList.remove('is-hidden');
@@ -1090,12 +1097,15 @@ async function updateAllTimestamps() {
     isUpdatingTimestamps = false;
     isUpdatePaused = false;
     cancelUpdateRequested = false;
+    const hadFocus = cancelUpdateBtn.disabled || !isFocusLost();
+    const wasInBatchBar = document.activeElement?.closest('#batchActionsContainer');
     if (updateControlsContainer) updateControlsContainer.classList.add('is-hidden');
     if (updateBtn) updateBtn.classList.remove('is-hidden');
     if (updatingStatItem) updatingStatItem.classList.add('is-hidden');
     if (isBatch) articlesNeedingUpdate.forEach(a => selectedArticleIds.delete(a.id));
     calculateStatistics();
     applyFilters({ keepRendered: true });
+    if (hadFocus && isFocusLost()) (wasInBatchBar ? document.getElementById('selectAllCheckbox') : updateBtn).focus();
     if (!persistFailed && !wasCancelled) void playSound('complete');
     const resultNote = (mediaFailCount > 0 ? `，${mediaFailCount} 篇的圖片或影片沒有抓完整` : '') +
       (loginNeededCount > 0 ? `。其中 ${loginNeededCount} 篇要在這個瀏覽器登入 Threads 才能更新` : '');

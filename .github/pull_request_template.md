@@ -23,6 +23,6 @@
 - [ ] 來自網頁的字串以 `textContent` 或 `escapeHtml` 輸出，連結與 iframe 來源經過 `sanitizeUrl`
 - [ ] 新增的 Modal 有 `role="dialog"`、`aria-modal="true"`、焦點鎖定與焦點還原，且能只用鍵盤操作
 - [ ] 沒有新增權限；若有，已在上方說明理由
-- [ ] 修改過濾規則時，`content.js` 與 `dashboard.js` 的 `extractPostInfoFromPage` 已同步
-- [ ] 修改儲存欄位時，README 的 Schema、`llms.txt` 與匯入匯出模組已同步
-- [ ] 使用者看得到的行為改變已同步到 README（以及介紹頁 `docs/index.html`，如有提到）
+- [ ] `bun test tests/` 全部通過
+- [ ] 修改儲存欄位時，`docs/data-format.md`、`llms.txt` 與匯入匯出模組已同步
+- [ ] 使用者看得到的行為改變已同步到 `docs/guide.md`（README 與介紹頁 `docs/index.html` 有提到的話也要改）

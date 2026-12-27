@@ -1037,6 +1037,10 @@ textarea.field {
     background: color-mix(in srgb, var(--on-ink) 14%, transparent);
 }
 
+.toast-undo-btn:focus-visible {
+    outline-color: var(--on-ink);
+}
+
 .toast.fade-out {
     animation: toastOut var(--dur) ease forwards;
 }

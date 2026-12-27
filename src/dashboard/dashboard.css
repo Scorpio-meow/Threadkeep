@@ -295,7 +295,6 @@ body {
 .cloud-chip.tag-chip .cloud-count,
 .cloud-chip.tag-chip[aria-pressed="true"] .cloud-count {
     color: inherit;
-    opacity: 0.78;
 }
 
 .cloud-label {

@@ -365,8 +365,7 @@ function createArticleCard(article) {
   if (isExpiredArticle(article)) {
     const statusBadge = document.createElement('span');
     statusBadge.className = 'badge badge-danger';
-    statusBadge.textContent = '已失效';
-    statusBadge.title = article.expiredReason ? `原因：${article.expiredReason}` : '已歸類為失效貼文';
+    statusBadge.textContent = `已失效：${article.expiredReason || '無法解析'}`;
     meta.appendChild(statusBadge);
   }
   (article.tags || []).forEach(tag => {
@@ -700,7 +699,7 @@ function showImportModeChoice(count) {
       teardown();
       const confirmed = await showConfirm(
         '確認完全覆寫',
-        `這會刪除目前已儲存的 ${allArticles.length} 篇貼文，改以匯入的 ${count} 筆資料取代。此動作無法復原。`,
+        `這會刪除目前已儲存的 ${allArticles.length} 篇貼文，改以匯入的 ${count} 筆資料取代。匯入資料裡沒有的貼文，圖片和影片也會一起刪除。此動作無法復原。`,
         { confirmText: '覆寫全部資料' }
       );
       resolve(confirmed ? 'overwrite' : null);
